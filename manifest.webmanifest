@@ -1,0 +1,14 @@
+{
+  "name": "Eryn",
+  "short_name": "Eryn",
+  "description": "Private message desk for Eryn, a personal voice agent.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#E6ECEF",
+  "theme_color": "#E6ECEF",
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

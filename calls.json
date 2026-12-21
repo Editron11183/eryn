@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "sample": true,
+  "agent_id": "agent_7401m8ysygbbean9xrmkx64zhk7p",
+  "updated_at": "2026-12-21T13:23:40-08:00",
+  "calls": [
+    {
+      "id": "sample_dad_cut_off",
+      "started_at": "2026-12-21T13:23:23-08:00",
+      "duration_seconds": 10,
+      "caller": { "name": "Dad", "phone": "+13105550142", "relationship": "Father" },
+      "title": "Call cut off",
+      "summary": "Your dad called and the line dropped after 10 seconds. He started to speak, but there was no time to ask what he needed or take a message.",
+      "breakdown": [
+        { "label": "Reason", "value": "Not given before the call dropped" },
+        { "label": "Next step", "value": "Call him back" }
+      ],
+      "outcome": "cut_off",
+      "urgent": false,
+      "needs_attention": true,
+      "analytics": {
+        "sentiment": "neutral",
+        "ended_by": "caller",
+        "caller_turns": 1,
+        "agent_turns": 1,
+        "language": "English",
+        "credits": 77
+      },
+      "transcript": [
+        { "role": "agent", "text": "Hello, this is Eryn, Eddie's assistant. He couldn't get to the phone. Can I…", "seconds": 0 },
+        { "role": "caller", "text": "Oh, it's me, I'm just trying to", "seconds": 4 }
+      ],
+      "recording_url": "sample-recording.mp3"
+    },
+    {
+      "id": "sample_studio_urgent",
+      "started_at": "2026-12-21T11:12:34-08:00",
+      "duration_seconds": 103,
+      "caller": { "name": "Marcus Reed", "phone": "+18185550117", "relationship": "Harbor Lane Studio" },
+      "title": "Voiceover script approval due today",
+      "summary": "Marcus from Harbor Lane Studio needs the final voiceover script approved by 5 PM today or the session moves to January. He asked for a call back and said a text is fine too.",
+      "breakdown": [
+        { "label": "Reason", "value": "Final script approval" },
+        { "label": "Deadline", "value": "Today, 5 PM" },
+        { "label": "Request", "value": "Call or text back" },
+        { "label": "Callback", "value": "(818) 555-0117, confirmed" }
+      ],
+      "outcome": "message_taken",
+      "urgent": true,
+      "needs_attention": true,
+      "analytics": {
+        "sentiment": "neutral",
+        "ended_by": "agent",
+        "caller_turns": 5,
+        "agent_turns": 6,
+        "language": "English",
+        "credits": 751
+      },
+      "transcript": [
+        { "role": "agent", "text": "Hi, you've reached Eddie's assistant. I'm Eryn, an AI assistant answering his calls. This call is recorded. He can't come to the phone right now. Can I help you, or take a message?", "seconds": 0 },
+        { "role": "caller", "text": "Hey, it's Marcus Reed at Harbor Lane Studio. I need Eddie to sign off on the voiceover script today.", "seconds": 13 },
+        { "role": "agent", "text": "Got it, Marcus. Is this something Eddie needs to know about right away?", "seconds": 22 },
+        { "role": "caller", "text": "Yeah, by five. If we miss that, the session slides to January.", "seconds": 28 },
+        { "role": "agent", "text": "I'll mark this as urgent so it gets flagged to him. I'd also suggest sending a text straight to his cell. Is the number you're calling from the best one to reach you on?", "seconds": 35 },
+        { "role": "caller", "text": "It is, yes.", "seconds": 47 },
+        { "role": "agent", "text": "That's eight one eight, five five five, zero one one seven. Did I get that right?", "seconds": 50 },
+        { "role": "caller", "text": "That's right. A text back is fine too.", "seconds": 60 },
+        { "role": "agent", "text": "Okay. I'll let Eddie know that Marcus from Harbor Lane Studio needs the voiceover script approved by five today, or the session moves to January. He can call or text you, and I've marked this as urgent. Is there anything else you'd like me to add?", "seconds": 64 },
+        { "role": "caller", "text": "No, that covers it. Thanks.", "seconds": 90 },
+        { "role": "agent", "text": "Thanks for calling. I'll pass this along. Take care.", "seconds": 94 }
+      ],
+      "recording_url": "sample-recording.mp3"
+    },
+    {
+      "id": "sample_tunde_message",
+      "started_at": "2026-12-20T17:40:12-08:00",
+      "duration_seconds": 58,
+      "caller": { "name": "Tunde", "phone": "+17475550163", "relationship": "Friend" },
+      "title": "Saturday plans",
+      "summary": "Tunde wants to know if you're still on for Saturday and whether he should bring anything. He'd like a call back, but it isn't urgent.",
+      "breakdown": [
+        { "label": "Reason", "value": "Confirming Saturday" },
+        { "label": "Request", "value": "Call back when you can" },
+        { "label": "Callback", "value": "(747) 555-0163, confirmed" }
+      ],
+      "outcome": "message_taken",
+      "urgent": false,
+      "needs_attention": false,
+      "analytics": {
+        "sentiment": "positive",
+        "ended_by": "caller",
+        "caller_turns": 3,
+        "agent_turns": 4,
+        "language": "English",
+        "credits": 428
+      },
+      "transcript": [
+        { "role": "agent", "text": "Hi, you've reached Eddie's assistant. I'm Eryn, an AI assistant answering his calls. This call is recorded. He can't come to the phone right now. Can I help you, or take a message?", "seconds": 0 },
+        { "role": "caller", "text": "Ha, okay. Tell him it's Tunde. Are we still on for Saturday, and should I bring anything?", "seconds": 13 },
+        { "role": "agent", "text": "Sure, Tunde. Is the number you're calling from the best one to reach you on?", "seconds": 22 },
+        { "role": "caller", "text": "Yep, same one.", "seconds": 27 },
+        { "role": "agent", "text": "That's seven four seven, five five five, zero one six three. Did I get that right?", "seconds": 30 },
+        { "role": "caller", "text": "Perfect. No rush on it.", "seconds": 39 },
+        { "role": "agent", "text": "Will do. I'll let Eddie know you're asking about Saturday and whether to bring anything. Have a good one!", "seconds": 43 }
+      ],
+      "recording_url": "sample-recording.mp3"
+    },
+    {
+      "id": "sample_spam_warranty",
+      "started_at": "2026-12-20T09:05:47-08:00",
+      "duration_seconds": 19,
+      "caller": { "name": "", "phone": "+18005550199", "relationship": "" },
+      "title": "Car warranty robocall",
+      "summary": "A recorded voice offered an extended car warranty. Eryn shared nothing and ended the call.",
+      "breakdown": [
+        { "label": "Reason", "value": "Car warranty pitch" },
+        { "label": "Shared", "value": "Nothing" }
+      ],
+      "outcome": "spam",
+      "urgent": false,
+      "needs_attention": false,
+      "analytics": {
+        "sentiment": "neutral",
+        "ended_by": "agent",
+        "caller_turns": 1,
+        "agent_turns": 2,
+        "language": "English",
+        "credits": 139
+      },
+      "transcript": [
+        { "role": "agent", "text": "Hi, you've reached Eddie's assistant. I'm Eryn, an AI assistant answering his calls.", "seconds": 0 },
+        { "role": "caller", "text": "This is an important notice about your vehicle's warranty. Press one now to speak with an agent.", "seconds": 5 },
+        { "role": "agent", "text": "Thanks for calling. I'll go ahead and end the call now. Goodbye.", "seconds": 13 }
+      ],
+      "recording_url": "sample-recording.mp3"
+    }
+  ]
+}
