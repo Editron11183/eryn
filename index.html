@@ -869,14 +869,14 @@ const liveAgent = {
 
   /* Background the agent gets at the start of each chat: recent calls and the last few messages. */
   context(earlier, spoken = false) {
-    const recent = feedIsSample ? [] : calls.slice(0, 10).map((c, i) => {
+    const recent = feedIsSample ? [] : calls.slice(0, 25).map((c, i) => {
       const a = c.analytics || {};
       const lines = [
         `- ${whenText(c.started_at)}, ${displayName(c)}${c.caller.relationship ? ` (${c.caller.relationship})` : ""}${c.caller.phone ? `, ${phoneText(c.caller.phone)}` : ""}, ${durationText(c.duration_seconds)}, ${OUTCOMES[c.outcome]}${c.urgent ? ", urgent" : ""}`,
         `Summary: ${c.summary.slice(0, 500) || "none"}`,
         c.breakdown.length ? `Details: ${c.breakdown.map(b => `${b.label}: ${b.value}`).join("; ").slice(0, 400)}` : "",
         `Analytics: duration ${durationText(c.duration_seconds)}; outcome ${OUTCOMES[c.outcome]}${a.sentiment ? `; sentiment ${a.sentiment}` : ""}${a.ended_by ? `; ended by ${a.ended_by === "agent" ? CONFIG.agentName : a.ended_by === "caller" ? "the caller" : a.ended_by}` : ""}${a.caller_turns != null ? `; turns: ${a.caller_turns} caller, ${a.agent_turns ?? 0} ${CONFIG.agentName}` : ""}${a.language ? `; language ${a.language}` : ""}`,
-        i < 4 && c.transcript.length ? `Transcript: ${c.transcript.map(t => `${t.role === "agent" ? CONFIG.agentName : (c.caller.name || "Caller")}: ${t.text}`).join(" | ").slice(0, 1200)}` : ""
+        c.transcript.length ? `Transcript: ${c.transcript.map(t => `${t.role === "agent" ? CONFIG.agentName : (c.caller.name || "Caller")}: ${t.text}`).join(" | ").slice(0, 1200)}` : ""
       ].filter(Boolean);
       return lines.join("\n  ");
     });
