@@ -52,6 +52,12 @@ The app now runs with sample calls and demo replies.
 2. Once chat works, turn **authentication on**. While it is off, anyone who has the agent ID can start conversations that use your minutes, and the ID is visible in this public page.
 3. Call Eryn's number once afterward to confirm phone calls still connect.
 
+## Eryn's own brain (preview.html)
+
+`preview.html` is the filmed Eryn: clips in `presence/` for the quiet states, and a live face driven by her voice when she talks. Add `#states` to its address to step through every state.
+
+`eryn-brain-worker.js` is her brain. ElevenLabs handles her ears and voice and asks this Worker what to say; the Worker asks Claude. Create a Worker named `eryn-brain`, paste the file in, and add three secrets: `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` and `APP_PASSCODE` (the same passcode as the app). Until it answers, the preview uses the phone agent. The header shows which brain is on during a voice chat.
+
 ## Feed format
 
 The Alerts tab reads JSON from `feed.url`. The Worker produces it. Order doesn't matter, the app sorts newest first.
