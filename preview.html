@@ -1370,10 +1370,10 @@ const spin=(i,s)=>{const v=Math.sin(i*127.1+s*311.7)*43758.5453;return(v-Math.fl
 const drift=(speed,seed)=>{const t=time*speed+seed*17.3,i=Math.floor(t),f=t-i,u=f*f*f*(f*(f*6-15)+10);return mix(spin(i,seed),spin(i+1,seed),u)};
 const ease=u=>{u=cl(u)**.86;return u*u*u*(u*(u*6-15)+10)};
 // turn: degrees, + looks to the left of the screen. aL/aR shoulders, eL/eR elbows (minus bends in front, plus lifts outward)
-const REST={turn:0,body:0,nod:0,roll:0,hip:0,lean:0,smile:.35,browL:0,browR:0,slant:0,open:0,squint:0,wink:0,aL:.2,aR:.2,eL:-.12,eR:-.12,gx:0,gy:0,puff:0};
+const REST={turn:0,body:0,nod:0,roll:0,hip:0,lean:0,smile:.5,browL:0,browR:0,slant:0,open:.3,squint:0,wink:0,aL:.2,aR:.2,eL:-.12,eR:-.12,gx:0,gy:0,puff:0};
 const POSTURES={loose:{hip:-6,body:5,turn:3,aL:.21,aR:.17,eL:-.2,eR:-.1},clasp:{hip:3,body:-3,aL:.27,aR:.26,eL:-.98,eR:-1.0},hipR:{hip:-13,body:9,turn:-2,aR:-.5,eR:-1.48,aL:.22,eL:-.12},hipL:{hip:12,body:-9,turn:3,aL:-.5,eL:-1.48,aR:.21,eR:-.14},side:{hip:9,body:16,turn:4,aL:.2,aR:.2,eL:-.25,eR:-.18},other:{hip:-9,body:-15,turn:-3,aL:.2,aR:.18,eL:-.12,eR:-.26}};
-const STATES={idle:{},listening:{turn:4,nod:2,roll:.035,browL:2,browR:1,smile:.3},thinking:{turn:24,body:9,nod:-3,roll:-.045,gx:.35,gy:-.85,smile:.05,browL:3.5,browR:-1,aR:.42,eR:-2.72,aL:.27,eL:-1.25},speaking:{smile:.42,nod:0}};
-const FOR={idle:['loose','clasp','hipR','hipL','side','other'],listening:['clasp','loose','hipR','side'],thinking:['loose'],speaking:['clasp','loose','side','other']};
+const STATES={idle:{},listening:{turn:4,nod:2,roll:.035,browL:2,browR:1,smile:.45},thinking:{turn:24,body:9,nod:-3,roll:-.045,gx:.35,gy:-.85,smile:.05,browL:3.5,browR:-1,aR:.42,eR:-2.72,aL:.27,eL:-1.25},speaking:{smile:.52,nod:0}};
+const FOR={idle:['loose','loose','side','other','clasp'],listening:['loose','loose','clasp','side'],thinking:['loose'],speaking:['loose','side','other']};
 const ACTS={
  greeting:{out:.7,keys:[[.32,{nod:5,smile:1,browL:4,browR:4,turn:-5}],[.8,{smile:1.15,nod:-1,browL:5,browR:5}],[1.2,{smile:1.1,nod:2}],[1.6,{smile:1,nod:3,browL:2,browR:2}]]},
  goodbye:{out:.8,keys:[[.35,{smile:1.1,browL:3,browR:3,roll:.05}],[.8,{smile:1.15,nod:2}],[1.35,{nod:7,smile:1.1}]]},
@@ -1395,18 +1395,22 @@ const ACTS={
  idleHum:{out:.8,fidget:1,keys:[[.4,{roll:.06,hip:8,squint:.3,smile:.7}],[.9,{roll:-.05,hip:-8}],[1.4,{roll:.06,hip:8}],[1.9,{roll:-.04,hip:-6,smile:.8}]]},
  beatR:{out:.45,beat:1,keys:[[.22,{aR:.24,eR:-1.55,nod:4}],[.55,{aR:.22,eR:-1.28}]]},
  beatL:{out:.45,beat:1,keys:[[.22,{aL:.24,eL:-1.6,nod:4}],[.55,{aL:.22,eL:-1.3}]]},
- beatOpen:{out:.55,beat:1,keys:[[.26,{aL:.2,aR:.2,eL:-1.62,eR:-1.62,browL:3,browR:3,nod:-2}],[.75,{aL:.17,aR:.17,eL:-1.35,eR:-1.35,nod:4}]]},
+ beatOpen:{out:.55,beat:1,keys:[[.26,{aL:.17,aR:.17,eL:.24,eR:.24,browL:3,browR:3,nod:-2}],[.75,{aL:.19,aR:.19,eL:.1,eR:.1,nod:4}]]},
  beatSide:{out:.55,beat:1,keys:[[.3,{turn:14,body:8,browL:3}],[.8,{turn:11,body:7,nod:4}]]},
  beatAway:{out:.55,beat:1,keys:[[.3,{turn:-13,body:-7,browR:3}],[.8,{turn:-10,body:-6,nod:4}]]},
- beatOut:{out:.5,beat:1,keys:[[.26,{aL:.1,eL:.55,aR:.1,eR:.55,browL:5,browR:5,roll:.04}],[.62,{aL:.14,eL:.4,aR:.14,eR:.4,nod:3}]]},
- beatNod:{out:.35,beat:1,keys:[[.16,{nod:7}],[.36,{nod:0,browL:2,browR:2}]]}};
+ beatOut:{out:.5,beat:1,keys:[[.26,{aL:.15,eL:.3,aR:.15,eR:.3,browL:5,browR:5,roll:.04}],[.62,{aL:.17,eL:.18,aR:.17,eR:.18,nod:3}]]},
+ beatNod:{out:.35,beat:1,keys:[[.16,{nod:7}],[.36,{nod:0,browL:2,browR:2}]]},
+ /* from the movement study: the listening half of a conversation, and the moment a thought resolves */
+ listenTilt:{out:.6,beat:1,keys:[[.35,{roll:.07,turn:6,browL:2.5,nod:2}],[1.1,{roll:.06,turn:5,nod:4}]]},
+ listenSmile:{out:.6,beat:1,keys:[[.3,{smile:.75,nod:5,squint:.15}],[.8,{smile:.7,nod:1}]]},
+ idea:{out:.6,quick:1,keys:[[.16,{gx:0,gy:0,browL:6,browR:6,smile:.7,nod:-2}],[.42,{nod:5,smile:.8,browL:3,browR:3}],[.7,{nod:1}]]}};
 let posture='loose',from={...REST},to={...REST,...POSTURES.loose},movedAt=-9,moveFor=1,nextPosture=6,nextIdle=5,nextBeat=0,clips=[],clip=null,lastIdle='';
 // changes of posture start at the hips and reach the hands last
 const LATE={hip:0,body:.05,lean:.05,nod:.12,turn:.12,roll:.2,aL:.14,aR:.18,eL:.2,eR:.25};
 const baseNow=k=>mix(from[k],to[k],ease((time-movedAt-(LATE[k]??.04))/moveFor));
 function rebase(over){const n={...REST,...POSTURES[posture]};for(const k in STATES[state])n[k]=k==='turn'||k==='body'||k==='roll'?(n[k]||0)*.4+STATES[state][k]:STATES[state][k];const s={};for(const k in REST)s[k]=baseNow(k);from=s;to=n;movedAt=time;moveFor=over}
 function setPosture(n,over=rnd(.85,1.25)){if(!POSTURES[n])return;posture=n;rebase(over);nextPosture=time+rnd(6,12)}
-function setState(n){if(n===state)return;state=n;stateAt=time;for(const c of clips)if(c.g.beat||c.g.fidget)release(c,.55);if(!FOR[n].includes(posture))posture=pick(FOR[n]);rebase(n==='speaking'?.6:.85);nextPosture=time+rnd(4,8);nextIdle=time+rnd(3,6);nextBeat=time+rnd(.2,.6);nextLook=time}
+function setState(n){if(n===state)return;const was=state;state=n;if(was==='thinking'&&n==='speaking')later(.05,()=>play('idea'));stateAt=time;for(const c of clips)if(c.g.beat||c.g.fidget)release(c,.55);if(!FOR[n].includes(posture))posture=pick(FOR[n]);rebase(n==='speaking'?.6:.85);nextPosture=time+rnd(4,8);nextIdle=time+rnd(3,6);nextBeat=time+rnd(.2,.6);nextLook=time}
 const weigh=c=>{const i=ease((time-c.at+.04)/Math.max(.2,c.g.keys[0][0]*1.1));return c.end==null?i:i*(1-ease((time-c.end)/c.over))};
 function release(c,over){if(c.end==null){c.end=time;c.over=over}}
 function play(name){const g=ACTS[name];if(!g||!here)return;for(const c of clips)release(c,c.g.beat||c.g.fidget?.6:.45);clips.push(clip={name,g,at:time+(g.quick?.04:.14),rate:g.beat||g.fidget?rnd(.86,1.12):1});if(!g.beat&&!g.fidget)nextIdle=Math.max(nextIdle,time+g.keys[g.keys.length-1][0]+rnd(3,5))}
@@ -1428,11 +1432,11 @@ function lips(dt){let v=[0,0,0,0];const m=meter&&meter();
 /* ---- choosing what to do next ---- */
 let nextLook=1,look=[0,0],eyeOn=null,eyeUntil=0,nextBlink=1.8,bl=9;
 function think(){const loose=!clips.some(c=>c.end==null);
- if(state==='speaking'&&time>nextBeat&&loose&&(meter?level>.12:queue.length)){play(pick(['beatR','beatL','beatOpen','beatSide','beatAway','beatNod','beatNod','beatOut']));nextBeat=time+rnd(1,2.4)}
- if(state==='listening'&&time>nextBeat&&loose){play('beatNod');nextBeat=time+rnd(2.6,5.5)}
+ if(state==='speaking'&&time>nextBeat&&loose&&(meter?level>.12:queue.length)){play(pick(['beatR','beatL','beatR','beatL','beatOpen','beatSide','beatAway','beatNod','beatOut']));nextBeat=time+rnd(1.25,1.8)}
+ if(state==='listening'&&time>nextBeat&&loose){play(pick(['beatNod','beatNod','listenTilt','listenSmile']));nextBeat=time+rnd(1.5,2.5)}
  if(state==='idle'&&time>nextIdle&&loose&&!eyeOn){let n;do n=pick(['idleLook','idleOther','idleSmirk','idleBreath','idleHum','idleLook','idleProfile']);while(n===lastIdle);lastIdle=n;play(n);nextIdle=time+rnd(5,9)}
  if(time>nextPosture&&state!=='thinking'&&loose){let n;do n=pick(FOR[state]);while(n===posture);setPosture(n)}
- if(time>nextLook){const c=state==='listening'?.8:state==='speaking'?.62:.5;look=Math.random()<c?[0,0]:[rnd(-.6,.6),rnd(-.3,.3)];nextLook=time+(look[0]?rnd(.35,1):rnd(1,2.8));if(Math.random()<.18&&bl>.7)bl=0}}
+ if(time>nextLook){const c=state==='listening'?.8:state==='speaking'?.62:.5;look=Math.random()<c?[0,0]:[rnd(-.6,.6),rnd(-.3,.3)];nextLook=time+(look[0]?rnd(.35,1):rnd(1,2.8));if(Math.random()<.08&&bl>.7)bl=0}}
 /* ---- her body follows the pose with weight ---- */
 const H={x:0,v:0},B={x:0,v:0},Y={x:0,v:0},R={x:0,v:0},hip={x:0,v:0},arms={aL:{x:.2,v:0},aR:{x:.2,v:0},eL:{x:-.1,v:0},eR:{x:-.1,v:0}},fc={},hs=[0,0,0,0],hc=[0,0,0,0],gaze=[0,0];let bodyLag=0,puff={x:0,v:0};
 function tick(dt){time+=dt;think();lips(dt);const p=pose(),k=calm.matches?.35:1;let gx=p.gx+look[0]*.7,gy=p.gy+look[1]*.7,tilt=0;
@@ -1447,9 +1451,9 @@ function tick(dt){time+=dt;think();lips(dt);const p=pose(),k=calm.matches?.35:1;
  for(const n in arms){const e=n[0]==='e';spr(arms[n],p[n]+(e?drift(.31,n==='eL'?21:22)*.035:drift(.27,n==='aL'?23:24)*.016)*k+(e?0:(n==='aL'?-1:1)*cl(vb*.0011,-.08,.08)),e?8.2:9,e?.72:.85,dt)}
  for(const n of['smile','browL','browR','slant','open','squint','wink'])fc[n]=(fc[n]??p[n])+(p[n]-(fc[n]??p[n]))*Math.min(1,dt*(n==='wink'?24:13));
  const hold=cl((H.x-want)/40,-1,1);for(let i=0;i<2;i++)gaze[i]+=(cl((i?gy:gx+hold*.55),-1.1,1.1)-gaze[i])*Math.min(1,dt*26);
- bl+=dt;if(time>nextBlink){bl=0;nextBlink=time+(Math.random()<.15?.32:rnd(2,5))}const lid=bl<.075?ss(0,.075,bl):bl<.11?1:1-ss(.11,.27,bl);
+ bl+=dt;if(time>nextBlink){bl=0;nextBlink=time+(Math.random()<.12?.32:rnd(2.6,4.4))}const lid=bl<.075?ss(0,.075,bl):bl<.11?1:1-ss(.11,.27,bl);
  const br=Math.sin(time*(1.55+talk*.4));S.head=H.x;S.body=B.x;S.roll=R.x;S.nod=Y.x+lid*.8;S.hx=-R.x*30;S.hs=[hs[0],hs[1]];S.hc=[hc[0],hc[1]];
- S.jaw=vis[0];S.wide=vis[1];S.round=vis[2];S.press=vis[3];S.smile=fc.smile*(1-.5*vis[2]);S.browL=[fc.browL+emph*3*talk,-fc.slant];S.browR=[fc.browR+emph*2.4*talk,-fc.slant];S.open=fc.open;S.squint=fc.squint;S.wink=cl(fc.wink);S.eye=gaze;S.blink=lid;
+ S.jaw=Math.min(1.05,vis[0]*1.22);S.wide=Math.min(1,vis[1]*1.15);S.round=Math.min(1,vis[2]*1.18);S.press=vis[3];S.smile=fc.smile*(1-.5*vis[2]);S.browL=[fc.browL+3+emph*3*talk,-fc.slant-1.2];S.browR=[fc.browR+3+emph*2.4*talk,-fc.slant-1.2];S.open=fc.open;S.squint=fc.squint;S.wink=cl(fc.wink);S.eye=gaze;S.blink=lid;
  S.breath=(br*.5+.5)*3.2*k+puff.x+talk*.8;S.sway=hip.x*.5+drift(.2,11)*5*k+cl(vb*.05,-7,7);S.hip=hip.x;
  S.armL=arms.aL.x+br*.005;S.armR=arms.aR.x+br*.005;S.elL=arms.eL.x;S.elR=arms.eR.x}
 /* ---- being there: a soft fade in with a small greeting, and out with a nod ---- */
