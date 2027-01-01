@@ -98,8 +98,9 @@ a{color:var(--accent)}
 /* light studio behind her, so the header turns dark */
 .top,.top .quiet{color:#20264F}.top .status{color:#4A5077}
 .stage::after{content:"";position:fixed;inset:auto 0 0;height:26vh;background:linear-gradient(transparent,rgb(21 25 54 /.5));pointer-events:none}
-.states{position:fixed;z-index:5;left:8px;top:calc(env(safe-area-inset-top) + 66px);display:grid;gap:6px}
-.states button{min-height:44px;padding:0 14px;border:0;border-radius:22px;background:var(--glass);font-weight:600;font-size:.875rem}
+.states{position:fixed;z-index:5;left:0;right:0;top:calc(env(safe-area-inset-top) + 64px);display:grid;gap:6px}
+.states div{display:flex;gap:6px;overflow-x:auto;padding:0 10px;scrollbar-width:none}
+.states button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:22px;background:var(--glass);font-weight:600;font-size:.875rem}
 .app{position:relative;height:var(--app-h);display:flex;flex-direction:column;padding:0 12px env(safe-area-inset-bottom)}
 header.top{display:flex;align-items:flex-start;gap:4px;padding:calc(env(safe-area-inset-top) + 12px) 4px 0}
 header.top .who{flex:1;min-width:0}
@@ -1264,25 +1265,37 @@ document.addEventListener("click", e => {
    Everything is drawn on one canvas with her eyes held at the same spot, so states join without a jump. */
 const Eryn=(()=>{
 const cv=$("gl"),gl=cv.getContext("webgl2",{alpha:false,antialias:false,premultipliedAlpha:false});
-const DIR="presence/",V="?v=3",calm=matchMedia("(prefers-reduced-motion: reduce)");
+const DIR="presence/",V="?v=12",calm=matchMedia("(prefers-reduced-motion: reduce)");
 const cl=(x,a=0,b=1)=>x<a?a:x>b?b:x,mix=(a,b,t)=>a+(b-a)*t,rnd=(a,b)=>a+Math.random()*(b-a),ss=(a,b,x)=>{x=cl((x-a)/(b-a));return x*x*(3-2*x)};
 /* eye = midpoint between her eyes, span = beanie width, in clip pixels. zoom = size on stage. */
 const SHOTS={
   idle:{file:"idle.mp4",eye:[367,195],span:276,zoom:.93},
-  greeting:{file:"greeting.mp4",eye:[367,195],span:276,zoom:.93,then:"idle"},
+  greeting:{file:"greeting.mp4",eye:[367,195],span:276,zoom:.93,as:"idle",then:"idle"},
   listening:{file:"listening.mp4",eye:[322,246],span:288,zoom:.96},
   thinking:{file:"thinking.mp4",eye:[330,330],span:440,zoom:1},
   working:{file:"working.mp4",eye:[312,262],span:290,zoom:.8,desk:1},
-  talking:{face:1,eye:[395,372],span:412,zoom:1}
+  talking:{face:1,eye:[395,372],span:412,zoom:1},
+  /* gestures she makes while talking: filmed bodies, tracked so the live mouth rides on them */
+  explain:{file:"explain.mp4",eye:[395,372],span:412,zoom:1,as:"talking",then:"talking",track:1},
+  palms:{file:"palms.mp4",eye:[391,318],span:360,zoom:.98,as:"talking",then:"talking",track:1},
+  /* small things she does while she waits */
+  smile:{file:"smile.mp4",eye:[395,372],span:412,zoom:.96,as:"idle",then:"idle"},
+  muse:{file:"muse.mp4",eye:[330,330],span:440,zoom:.97,as:"idle",then:"idle"},
+  attend:{file:"attend.mp4",eye:[322,246],span:288,zoom:.95,as:"idle",then:"idle"}
 };
+const GESTURES=["explain","palms"],PASTIMES=["smile","muse","attend"];
+/* Her nine filmed mouths, measured: for each, seven points along the lips (top edge, both sides of the
+   opening, bottom edge), the corners and the chin. "want" is the same with the camera tilt taken out. */
+const LIPS={"have":[[54.0,54.0,54.0,54.0,58.0,64.0,64.0,68.7,55.7,67.7,67.7,81.7,58.0,69.0,69.0,89.0,57.7,67.3,67.3,84.0,60.5,63.3,63.3,70.7,56.0,56.0,56.0,56.0,42.0,148.0,126],[59.7,59.7,59.7,59.7,56.0,65.7,70.0,80.0,51.0,64.0,77.3,94.3,51.7,63.0,79.7,98.7,53.3,64.0,76.7,94.7,59.3,64.7,69.0,80.0,60.7,60.7,60.7,60.7,52.3,141.3,136],[54.3,54.3,54.3,54.3,57.7,63.3,69.0,77.0,51.0,62.0,72.3,92.3,51.7,61.0,73.3,98.7,51.7,62.0,72.3,94.7,58.0,63.3,67.7,75.7,54.0,54.0,54.0,54.0,43.7,151.0,131],[61.3,61.3,61.3,61.3,58.0,65.3,74.7,82.3,51.0,64.0,85.7,97.3,51.7,62.3,90.0,102.7,52.7,63.7,86.7,96.7,59.3,64.7,74.7,80.0,61.0,61.0,61.0,61.0,48.3,144.3,129],[66.3,66.3,66.3,66.3,62.0,69.7,85.7,91.0,54.0,67.7,96.7,104.7,53.7,66.3,100.7,111.7,54.7,67.3,99.7,113.3,61.3,68.0,85.7,106.0,62.7,62.7,62.7,62.7,46.0,141.3,138],[69.3,69.3,69.3,69.3,60.7,70.0,78.3,88.0,53.7,65.7,86.7,101.7,54.3,64.7,88.0,108.0,55.0,66.0,84.7,106.7,63.7,69.0,76.3,92.3,67.3,67.3,67.3,67.3,56.7,138.3,138],[78.0,78.0,78.0,78.0,62.7,77.0,84.7,97.3,57.0,72.0,95.0,109.3,57.3,71.7,98.7,114.0,59.3,72.3,96.0,112.7,69.3,75.3,84.0,102.7,76.0,76.0,76.0,76.0,62.7,132.0,138.7],[78.0,78.0,78.0,78.0,63.0,76.7,78.0,88.7,54.0,69.0,77.7,98.7,54.0,67.3,76.7,103.0,55.0,68.3,75.3,102.7,63.3,72.0,73.0,95.3,70.7,70.7,70.7,70.7,57.3,131.3,130],[69.7,69.7,69.7,69.7,61.3,70.0,72.7,79.7,52.3,63.7,78.7,93.7,50.7,62.7,81.3,98.0,53.3,63.7,78.0,97.0,61.7,66.0,67.7,84.7,64.7,64.7,64.7,64.7,56.0,140.0,127]],"want":[[54.0,54.0,54.0,54.0,58.0,64.0,64.0,68.7,55.7,67.7,67.7,81.7,58.0,69.0,69.0,89.0,57.7,67.3,67.3,84.0,60.5,63.3,63.3,70.7,56.0,56.0,56.0,56.0,42.0,148.0,126],[60.1,60.1,60.1,60.1,57.2,65.3,69.6,80.0,51.9,64.0,77.1,94.5,51.7,63.0,79.7,98.7,52.4,64.0,76.9,94.5,58.1,65.1,69.4,80.0,60.3,60.3,60.3,60.3,50.9,139.9,136],[54.2,54.2,54.2,54.2,57.8,63.3,68.5,76.5,51.3,62.0,72.3,93.2,51.7,61.0,73.3,98.7,51.4,62.0,72.3,93.8,57.9,63.3,68.2,76.2,54.1,54.1,54.1,54.1,41.9,149.2,131],[61.2,61.2,61.2,61.2,58.5,65.1,74.7,81.4,51.6,63.9,86.1,97.1,51.7,62.3,90.0,102.7,52.1,63.8,86.3,96.9,58.8,64.9,74.7,80.9,61.1,61.1,61.1,61.1,47.3,143.3,129],[65.0,65.0,65.0,65.0,61.7,69.1,85.7,96.6,54.3,67.5,97.8,107.9,53.7,66.3,100.7,111.7,54.4,67.5,98.6,110.1,61.6,68.6,85.7,100.4,64.0,64.0,64.0,64.0,47.0,142.3,138],[68.5,68.5,68.5,68.5,61.8,69.6,77.5,89.6,54.2,65.8,86.0,103.6,54.3,64.7,88.0,108.0,54.5,65.9,85.5,104.8,62.6,69.4,77.0,90.7,68.0,68.0,68.0,68.0,54.8,136.4,138],[77.2,77.2,77.2,77.2,65.2,76.4,84.4,99.3,57.9,72.1,95.4,110.6,57.3,71.7,98.7,114.0,58.4,72.2,95.6,111.4,66.8,75.9,84.3,100.7,76.8,76.8,76.8,76.8,60.9,130.2,138.7],[75.3,75.3,75.3,75.3,63.1,74.9,76.1,91.2,54.4,68.7,76.8,100.2,54.0,67.3,76.7,103.0,54.6,68.6,76.2,101.2,63.2,73.8,74.9,92.8,73.4,73.4,73.4,73.4,57.8,131.8,130],[67.8,67.8,67.8,67.8,61.5,68.5,70.8,81.6,52.7,63.7,78.4,94.9,50.7,62.7,81.3,98.0,52.9,63.7,78.3,95.8,61.5,67.5,69.6,82.8,66.6,66.6,66.6,66.6,53.8,137.8,127]]};
 const VS=`#version 300 es
 in vec2 p;out vec2 v;void main(){v=p*.5+.5;v.y=1.-v.y;gl_Position=vec4(p,0,1);}`;
 const FS=`#version 300 es
 precision highp float;in vec2 v;out vec4 o;
 uniform vec2 res,anchor;uniform float px;                 // css layout: anchor of the eyes, px per face unit
-uniform sampler2D ta,tb,tm,tl;uniform vec4 ga,gb;          // eye.xy, scale, isFace
+uniform sampler2D ta,tb,tm,tl,tk;uniform vec4 ka,kb;       // k: where her resting face sits in a gesture frame
+uniform vec4 have[63],want[7];uniform vec3 hx[9],wx;uniform float w[9];uniform vec4 mood;uniform vec4 ga,gb;          // eye.xy, scale, isFace
 uniform vec2 sa,sb;uniform float fade;
-uniform vec3 head;uniform vec3 look;uniform float blink,brow,breath,jaw;uniform float m[8];uniform float live;
+uniform vec3 head;uniform vec3 look;uniform float blink,brow,breath;uniform float live;
 const vec2 SZ=vec2(720.,1280.);
 vec3 wall(vec2 q){return mix(vec3(.966,.957,.94),vec3(.85,.832,.795),smoothstep(-250.,1050.,q.y));}
 /* q: position around her eyes in face units (the talking frame's pixels) */
@@ -1299,23 +1312,40 @@ vec3 tex(sampler2D t,vec2 u){return texture(t,clamp(u,vec2(.0015),vec2(.9985))).
 float edge(vec2 q,vec2 s,float z){float x=min(s.x,SZ.x-s.x)/z,t=s.y/z-(z<.68?min(.0022*(q.x-26.)*(q.x-26.),16.):0.),far=mix(4.,90.,smoothstep(70.,230.,abs(q.x-20.))),b=(SZ.y-s.y)/z;return smoothstep(0.,46.,x)*smoothstep(0.,far,t)*smoothstep(0.,60.,b);}
 vec3 film(sampler2D t,vec4 g,vec2 q){vec2 s=q*g.z+g.xy;vec3 c=tex(t,s/SZ);
   return mix(wall(q),c,edge(q,s,g.z));}
-vec3 face(sampler2D t,vec4 g,vec2 q){vec2 s=q+g.xy;
-  // brows lift, eyes stay on him while the head turns
-  vec2 b=(s-vec2(405.,302.))/vec2(130.,30.);s.y+=brow*7.*exp(-dot(b,b)*1.2);
-  for(int i=0;i<2;i++){vec2 c=i==0?vec2(333.,364.):vec2(457.,362.);vec2 d=(s-c)/vec2(27.,20.);s-=look.xy*(1.-smoothstep(.35,1.,dot(d,d)));}
-  // jaw: the chin travels a little further on loud vowels
-  vec2 j=(s-vec2(392.,522.))/vec2(78.,58.);s.y-=jaw*7.*exp(-dot(j,j)*1.4);
-  vec3 c=tex(t,s/SZ);
-  float d=length((s-vec2(392.,483.))/vec2(101.,60.)),k=1.-smoothstep(.66,1.,d);
-  if(k>0.){vec2 u=(s-vec2(296.,396.))/vec2(192.,166.);float w=0.;vec3 a=vec3(0.);
-    if(u.x>0.&&u.y>0.&&u.x<1.&&u.y<1.){for(int i=0;i<8;i++)if(m[i]>.004){vec2 q2=(clamp(u,.004,.996)+vec2(float(i%4),float(i/4)))/vec2(4.,2.);a+=texture(tm,q2).rgb*m[i];w+=m[i];}
-      if(w>0.)c=mix(c,a/w,k*min(1.,w));}}
+/* Lips travel instead of swapping. Every filmed mouth is bent to the one shape her lips have right now,
+   so lip lies on lip and corner on corner, and only then are they mixed. */
+vec4 rom(vec4 a,vec4 b,vec4 c,vec4 d,float t){return .5*(2.*b+(c-a)*t+(2.*a-5.*b+4.*c-d)*t*t+(3.*b-a-3.*c+d)*t*t*t);}
+vec4 rowsH(int n,float u){float x=clamp(u,0.,1.)*6.;int k=min(int(x),5);int o=n*7;return rom(have[o+max(k-1,0)],have[o+k],have[o+k+1],have[o+min(k+2,6)],x-float(k));}
+vec4 rowsW(float u){float x=clamp(u,0.,1.)*6.;int k=min(int(x),5);return rom(want[max(k-1,0)],want[k],want[k+1],want[min(k+2,6)],x-float(k));}
+float seg(float y,float a,float b,float c,float d){return c+(y-a)*(d-c)/max(b-a,.01);}
+vec3 speak(vec3 under,vec2 s,float solid){
+  vec2 p=s-vec2(296.,396.);if(p.x<0.||p.y<0.||p.x>192.||p.y>166.)return under;
+  vec2 mt=texture(tk,p/vec2(192.,166.)).rg;float k=solid>.5?mt.r*(1.-smoothstep(.66,1.,length((s-vec2(392.,480.))/vec2(110.,66.)))):mt.g;if(k<=0.)return under;
+  float wide=wx.y-wx.x,u=(p.x-wx.x)/wide,cu=clamp(u,0.,1.),out_=abs(u-cu)*wide,fall=exp(-out_*out_/420.);
+  vec4 T=rowsW(u);T.y=max(T.y,T.x+1.);T.z=max(T.z,T.y);T.w=max(T.w,T.z+1.);float bell=exp(-pow((p.x-95.)/52.,2.)),cg=126.+(wx.z-126.)*bell*solid;if(solid<.5)T=min(T,vec4(200.,200.,98.,111.));
+  vec3 sum=vec3(0.);float tot=0.;
+  for(int n=0;n<9;n++){if(w[n]<.004)continue;vec4 H=mix(T,rowsH(n,u),fall);H.y=max(H.y,H.x+1.);H.z=max(H.z,H.y);H.w=max(H.w,H.z+1.);
+    float x=mix(p.x,hx[n].x+u*(hx[n].y-hx[n].x),fall),ch=126.+(hx[n].z-126.)*bell,y;
+    if(p.y<T.x)y=p.y<42.?p.y:seg(p.y,42.,T.x,42.,H.x);else if(p.y<T.y)y=seg(p.y,T.x,T.y,H.x,H.y);else if(p.y<T.z)y=seg(p.y,T.y,T.z,H.y,H.z);else if(p.y<T.w)y=seg(p.y,T.z,T.w,H.z,H.w);else if(p.y<cg)y=seg(p.y,T.w,cg,H.w,ch);else y=seg(p.y,cg,166.,ch,166.);
+    vec2 a=(clamp(vec2(x,y),vec2(.75),vec2(191.25,165.25))+vec2(float(n%3),float(n/3))*vec2(192.,166.))/vec2(576.,498.);sum+=textureLod(tm,a,0.).rgb*w[n];tot+=w[n];}
+  return tot>0.?mix(under,sum/tot,k):under;}
+/* brows and eyes, in resting-face pixels. mood = brow lift, inner brows up, eyes wider, one brow */
+vec2 feel(vec2 s){vec2 d=vec2(0.),b=(s-vec2(405.,302.))/vec2(130.,30.);d.y+=(brow+mood.x)*7.*exp(-dot(b,b)*1.2);
+  vec2 c=(s-vec2(382.,302.))/vec2(40.,26.);d.y+=mood.y*7.*exp(-dot(c,c)*1.3);vec2 o=(s-vec2(462.,300.))/vec2(56.,28.);d.y+=mood.w*8.*exp(-dot(o,o)*1.3);
+  for(int i=0;i<2;i++){vec2 e=i==0?vec2(333.,364.):vec2(457.,362.);vec2 f=(s-e)/vec2(27.,20.);d-=look.xy*(1.-smoothstep(.35,1.,dot(f,f)));vec2 g=(s-e)/vec2(66.,46.);d-=(s-e)*vec2(.35,1.)*mood.z*.11*exp(-dot(g,g)*1.6);}
+  return d;}
+vec3 face(sampler2D t,vec4 g,vec2 q){vec2 s=q+g.xy,m0=s;s+=feel(s);
+  vec3 c=speak(tex(t,s/SZ),m0,1.);
   if(blink>0.)for(int i=0;i<2;i++){vec2 q3=i==0?vec2(327.,364.):vec2(464.,360.);float e=1.-smoothstep(.72,1.,length((s-q3)/vec2(64.,48.)));
     if(e>0.)c=mix(c,texture(tl,(s-vec2(262.,296.))/vec2(272.,140.)).rgb,e*blink);}
   return mix(wall(q),c,edge(q,s,1.));}
+/* a gesture take: find the resting face inside the frame, then speak on it */
+vec3 gesture(sampler2D t,vec4 g,vec4 k,vec2 q){vec2 s=q*g.z+g.xy,r=s-k.zw;float n=dot(k.xy,k.xy);vec2 b=vec2(k.x*r.x+k.y*r.y,k.x*r.y-k.y*r.x)/n;
+  vec2 f=feel(b);f=f*vec2(1.)+look.xy*0.;vec2 s2=s+vec2(k.x*f.x-k.y*f.y,k.y*f.x+k.x*f.y);
+  return mix(wall(q),speak(tex(t,s2/SZ),b,0.),edge(q,s,g.z));}
 void main(){vec2 q=(v*res-anchor)/px;vec2 r=mix(q,move(q),live);
-  vec3 c=gb.w>.5?face(tb,gb,r):film(tb,gb,r);
-  if(fade<1.){vec3 a=ga.w>.5?face(ta,ga,r):film(ta,ga,r);c=mix(a,c,fade);}
+  vec3 c=gb.w>1.5?gesture(tb,gb,kb,r):gb.w>.5?face(tb,gb,r):film(tb,gb,r);
+  if(fade<1.){vec3 a=ga.w>1.5?gesture(ta,ga,ka,r):ga.w>.5?face(ta,ga,r):film(ta,ga,r);c=mix(a,c,fade);}
   o=vec4(c,1.);}`;
 let U={},up=false,T={};
 const sh=(t,s)=>{const x=gl.createShader(t);gl.shaderSource(x,s);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(x));return x};
@@ -1326,14 +1356,17 @@ const pics={};
 function setup(){const g=gl.createProgram();gl.attachShader(g,sh(gl.VERTEX_SHADER,VS));gl.attachShader(g,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(g);gl.useProgram(g);
   const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);const l=gl.getAttribLocation(g,"p");gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);
   U={};for(let i=0,n=gl.getProgramParameter(g,gl.ACTIVE_UNIFORMS);i<n;i++){const a=gl.getActiveUniform(g,i).name;U[a]=gl.getUniformLocation(g,a)}
-  T={face:newTex(pics.face),mouths:newTex(pics.mouths),lids:newTex(pics.lids)};for(const t of takes)t.tex=newTex(),t.seen=false;
-  gl.uniform1i(U.ta,0);gl.uniform1i(U.tb,1);gl.uniform1i(U.tm,2);gl.uniform1i(U.tl,3);up=true}
+  T={face:newTex(pics.face),mouths:newTex(pics.lipset),lids:newTex(pics.lids),matte:newTex(pics.matte)};for(const t of takes)t.tex=newTex(),t.seen=false;
+  gl.uniform1i(U.ta,0);gl.uniform1i(U.tb,1);gl.uniform1i(U.tm,2);gl.uniform1i(U.tl,3);gl.uniform1i(U.tk,4);
+  gl.uniform4fv(U["have[0]"],LIPS.have.flatMap(x=>x.slice(0,28)));gl.uniform3fv(U["hx[0]"],LIPS.have.flatMap(x=>x.slice(28)));up=true}
 const load=n=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>{pics[n]=i;ok()};i.onerror=()=>no(new Error(n));i.src=DIR+n+".webp"+V});
 
 /* ---- filmed takes: two players per looping clip, so a loop hides its own join ---- */
 const reel=document.createElement("div");reel.style.cssText="position:fixed;left:0;top:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none";document.body.prepend(reel);
 const takes=[];
-for(const[name,s]of Object.entries(SHOTS)){s.name=name;if(s.face)continue;s.takes=(s.then?[0]:[0,1]).map(()=>{const v=document.createElement("video");v.muted=v.defaultMuted=true;v.playsInline=true;v.preload="auto";v.setAttribute("muted","");v.setAttribute("playsinline","");v.src=DIR+s.file+V;reel.append(v);const t={v,shot:s,tex:null,seen:false};takes.push(t);return t})}
+for(const[name,s]of Object.entries(SHOTS)){s.name=name;if(s.face)continue;s.takes=(s.then?[0]:[0,1]).map(()=>{const v=document.createElement("video");v.muted=v.defaultMuted=true;v.playsInline=true;v.preload="auto";v.setAttribute("muted","");v.setAttribute("playsinline","");v.src=DIR+s.file+V;reel.append(v);const t={v,shot:s,tex:null,seen:false,at:0,fresh:true};
+  if(v.requestVideoFrameCallback){t.fresh=false;const tell=(_,m)=>{t.at=m.mediaTime;t.fresh=true;v.requestVideoFrameCallback(tell)};v.requestVideoFrameCallback(tell);t.told=true}
+  takes.push(t);return t})}
 const faceTake={shot:SHOTS.talking,seen:true};
 const LOOP=7/24;
 let now=faceTake,old=null,fade=1,fadeFor=.24,pending=null;
@@ -1341,12 +1374,12 @@ function roll(t){if(!t.v)return;try{t.v.currentTime=0}catch{}t.fresh=false;t.v.p
 /* Cut to a take. It only appears once it has a real frame; until then the last picture stays. */
 function cut(t,over=.24){if(pending===t||!pending&&now===t)return;pending=t;t.over=over;t.asked=performance.now();roll(t)}
 function show(name,over){const s=SHOTS[name];if(s.face)return cut(faceTake,over);if((pending||now).shot===s&&(pending||now)!==faceTake)return;cut(s.takes.find(t=>t!==now&&t!==old)||s.takes[0],over)}
-function upload(t){if(!t.v||t.v.readyState<2)return false;if(t.v.seeking)return false;gl.bindTexture(gl.TEXTURE_2D,t.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,t.v);t.seen=true;return true}
+function upload(t){if(!t.v||t.v.readyState<2)return false;if(t.v.seeking)return false;if(t.told){if(!t.fresh)return t===now||t===old;t.fresh=false}else t.at=t.v.currentTime;gl.bindTexture(gl.TEXTURE_2D,t.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,t.v);t.seen=true;return true}
 function advance(dt){
   if(pending){const t=pending;if(!t.v||t.v.currentTime>.001&&!t.v.paused&&upload(t)){if(old&&old!==t&&old.v)old.v.pause();old=now;now=t;pending=null;fade=0;fadeFor=t.over}
     else if(performance.now()-t.asked>1500&&now===faceTake){pending=null;if(t.v)t.v.pause()}}      // no video (Low Power Mode): the live face carries every state
   if(fade<1){fade=Math.min(1,fade+dt/fadeFor);if(fade===1&&old&&old!==now){old.v?.pause();old=null}}
-  if(now.v){upload(now);const v=now.v,left=(v.duration||9)-v.currentTime;if(!pending&&left<LOOP+.03){const s=now.shot;if(s.then)show(s.then,LOOP);else cut(s.takes.find(t=>t!==now),LOOP)}}
+  if(now.v){upload(now);const v=now.v,left=(v.duration||9)-v.currentTime;if(!pending&&left<LOOP+.03){const s=now.shot;if(s.then)show(s.then,s.name==="muse"?.15:LOOP);else cut(s.takes.find(t=>t!==now),LOOP)}}
   if(old&&old.v&&!old.v.paused)upload(old)}
 
 /* ---- what she is doing ---- */
@@ -1358,18 +1391,28 @@ function direct(){if(time<hold)return;let want=state;const a=time-stateAt;
   if(state==="thinking")want=a<.45?((pending||now).shot.name==="talking"?"listening":(pending||now).shot.name):a>3.4&&!testing?"working":"thinking";
   if(busy&&state!=="talking"&&state!=="listening")want="working";
   if(state==="listening"&&a<.18)return;
-  const cur=(pending||now).shot;if(want==="idle"&&cur.name==="greeting")return;
-  if(cur.name!==want){show(want,want==="talking"?.17:.26);if(want==="working")hold=time+1.1}
+  const cur=(pending||now).shot;
+  if((cur.as||cur.name)===want&&cur.name!==want)return;                       // a gesture or pastime plays itself out
+  if(cur.name===want){                                                       // settled: is it time for something more?
+    if(want==="talking"&&here&&!pending&&fade===1&&time>nextGesture&&(meter?quiet<.15&&ahead()>.9:queueEnd-time>1.6)&&now.shot.face){nextGesture=time+rnd(9,14);show(GESTURES[turnG++%GESTURES.length],.34);return}
+    if(want==="idle"&&here&&!pending&&fade===1&&time>nextPastime&&seenTo){nextPastime=time+rnd(12,20);{const n=PASTIMES[turnP++%PASTIMES.length];show(n,n==="muse"?.15:.34)}}
+    return}
+  {if(want==="talking")nextGesture=time+rnd(1.1,2.2);if(want==="idle")nextPastime=time+rnd(8,14);
+    show(want,want==="thinking"||cur.name==="thinking"||cur.name==="muse"?.14:want==="talking"?.17:.26);if(want==="working")hold=time+1.1}
   desk.classList.toggle("on",now.shot.desk===1&&!(pending&&!pending.shot.desk))}
 const desk=$("desk");
+let nextGesture=0,nextPastime=9,turnG=0,turnP=0;
 
 /* ---- the live face ----
-   m = how much of each filmed mouth is showing. Letters come with her audio from ElevenLabs, timed to the
-   sound; without them the mouth is read from the sound itself. Loudness decides how far it opens. */
-const S=0,E=1,A=2,AH=3,UH=4,O=5,W=6,R=7,M=-1;
+   Letters come with her audio from ElevenLabs, timed to the sound. Each letter pulls her lips towards its
+   shape for a while before and after it sounds, and neighbouring pulls overlap, as in real speech. Without
+   letters the shape is read from the sound. Loudness decides how far it opens. */
+const S=1,E=2,A=3,AH=4,UH=5,O=6,W=7,R=8,M=0;
 const SHAPE={a:A,e:E,i:E,o:O,u:UH,y:E,m:M,b:M,p:M,f:R,v:R,w:W,r:R,q:W,l:S,h:UH,s:S,z:S,t:S,d:S,n:S,c:S,g:S,k:S,j:R,x:S};
-const mouth=new Float32Array(8),aim=new Float32Array(8);
-let marks=[],clock=null,meter=null,queueEnd=0,level=0,slow=0,quiet=9,stress=0,lastStress=-9,jaw=0;
+/* how firmly a letter insists: lips must meet for m, b, p; the tongue letters barely move them */
+const FIRM={m:2.6,b:2.6,p:2.6,f:1.3,v:1.3,w:1.25,q:1.1,r:.7,j:.8,s:.55,z:.55,t:.34,d:.34,n:.3,l:.4,c:.4,g:.3,k:.3,h:.25,x:.5};
+const pull=new Float32Array(9),mid=new Float32Array(9),mouth=new Float32Array(9),lipsNow=LIPS.want[0].slice();mouth[0]=mid[0]=1;
+let marks=[],asks=[],clock=null,meter=null,queueEnd=0,level=0,slow=0,quiet=9,stress=0,lastStress=-9,gain=1;
 /* chars + start times (seconds on the given clock) -> timed mouths */
 function script(chars,starts,lens){const out=[];const s=chars.map(c=>c.toLowerCase());
   for(let i=0;i<s.length;i++){const c=s[i],two=c+(s[i+1]||"");let k=SHAPE[c],skip=0;
@@ -1377,28 +1420,40 @@ function script(chars,starts,lens){const out=[];const s=chars.map(c=>c.toLowerCa
     if(two==="th"){k=S;skip=1}else if(two==="sh"||two==="ch"){k=R;skip=1}else if(two==="oo"||two==="ou"){k=W;skip=1}else if(two==="ee"||two==="ea"){k=E;skip=1}else if(two==="ow"){k=O;skip=1}else if(two==="ai"||two==="ay"){k=A;skip=1}
     else if(c==="e"&&!/[a-z]/.test(s[i+1]||"")&&/[a-z]/.test(s[i-1]||""))continue;       // silent final e
     else if(c==="a"&&!/[a-z]/.test(s[i-1]||""))k=AH;
-    const at=starts[i],end=starts[i+skip]+(lens[i+skip]||.06);out.push({at,end:Math.max(end,at+.045),k,vowel:"aeiou".includes(c)});i+=skip}
+    const at=starts[i],end=starts[i+skip]+(lens[i+skip]||.06),vowel="aeiou".includes(c);out.push({at,end:Math.max(end,at+.045),k,vowel,firm:vowel?1:FIRM[c]??.4});i+=skip}
+  for(let i=0;i<s.length;i++)if(s[i]==="?")asks.push(starts[i]);
   return out}
-function speakLetters(list){marks=marks.filter(x=>x.end>(clock?clock():time)-.2).concat(list)}
-function lips(dt){aim.fill(0);const m=meter&&meter(),t=(clock?clock():time)+.035;let shut=0,on=0;
-  let lv=m?m.level:0;
-  for(const x of marks){if(x.at>t+.1)break;const u=t<x.at?1-(x.at-t)/.06:t>x.end?1-(t-x.end)/.07:1;if(u<=0)continue;on=1;const w=u*(x.vowel?1:.72);if(x.k<0)shut=Math.max(shut,u);else aim[x.k]=Math.max(aim[x.k],w);if(x.vowel&&u===1&&!x.hit){x.hit=1;if(time-lastStress>.55&&Math.random()<.5){lastStress=time;stress=1}}}
-  while(marks.length&&marks[0].end<t-.3)marks.shift();
-  if(!m&&on)lv=.55;                                          // typed reply, no sound
-  if(m&&!on&&lv>.03){                                        // sound without letters: read the vowel from the spectrum
-    if(m.round>.45)aim[m.jaw>.3?O:W]=1;else if(m.wide>.4)aim[E]=1;else if(m.jaw>.55)aim[AH]=1;else if(m.jaw>.28)aim[A]=1;else aim[S]=1}
-  if(m&&lv<.025){aim.fill(0);shut=1}
-  level+=(lv-level)*Math.min(1,dt*(lv>level?24:10));slow+=(lv-slow)*Math.min(1,dt*3);
-  if(lv>slow*1.5+.07&&time-lastStress>.5){lastStress=time;stress=1}
-  let sum=0;for(let i=0;i<8;i++){aim[i]*=1-.92*shut;sum+=aim[i]}
-  const open=m?cl(.35+level*2.2):1;                            // soft speech opens less
-  if(open<.8&&aim[AH]>.1){const k=aim[AH]*(1-open);aim[AH]-=k;aim[UH]+=k}
-  let top=0;for(let i=1;i<8;i++)if(aim[i]>aim[top])top=i;sum=0;for(let i=0;i<8;i++){if(i!==top)aim[i]*=.12;sum+=aim[i]}
-  if(shut<.5&&aim[top]>.05){aim[top]=Math.max(aim[top],.96);sum=1}
-  const norm=sum>1?1/sum:1;for(let i=0;i<8;i++)mouth[i]+=(aim[i]*norm-mouth[i])*Math.min(1,dt*(aim[i]*norm>mouth[i]?58:58));
-  const j=(mouth[AH]*.9+mouth[A]*.55+mouth[O]*.6+mouth[UH]*.35)*cl(level*1.7);jaw+=(j-jaw)*Math.min(1,dt*22);
+const nowT=()=>clock?clock():time;
+const ahead=()=>marks.length?marks[marks.length-1].end-nowT():0;                // seconds of speech still to come
+function speakLetters(list){const t=nowT();marks=marks.filter(x=>x.end>t-.35).concat(list)}
+function lips(dt){const m=meter&&meter(),t=nowT();let lv=m?m.level:0,on=false;pull.fill(0);
+  for(const x of marks){if(x.at>t+.42)break;const c=(x.at+x.end)/2,r=(x.end-x.at)*.5+(x.firm>2?.034:x.vowel?.062:.046),d=(t-c)/r,g=Math.exp(-d*d*.8)*x.firm;
+    if(g>.004)pull[x.k]+=g;if(t>x.at-.03&&t<x.end+.03)on=true;
+    if(x.vowel&&t>=x.at&&!x.hit){x.hit=1;if(time-lastStress>.6&&Math.random()<.45){lastStress=time;stress=1}}}
+  while(marks.length&&marks[0].end<t-.35)marks.shift();
+  if(!m&&on)lv=.5;                                                               // typed reply, no sound
+  if(m&&!marks.length&&lv>.02){pull[E]=m.wide*1.3;pull[W]=m.round>.3?(1-m.jaw)*m.round:0;pull[O]=m.round*m.jaw*1.4;pull[A]=Math.max(0,m.jaw-.1)*1.3;pull[AH]=Math.max(0,m.jaw-.5)*2;pull[S]=.3}
+  level+=(lv-level)*Math.min(1,dt*(lv>level?14:7));slow+=(lv-slow)*Math.min(1,dt*3);
+  if(lv>slow*1.5+.07&&time-lastStress>.6){lastStress=time;stress=1}
   quiet=lv>.04||on?0:quiet+dt;
+  pull[M]+=.1+(m?cl((.05-level)/.05)*1.6:0)+(on||m&&lv>.03?0:.8);                 // lips rest together when there is nothing to say
+  let sum=0;for(const v of pull)sum+=v;
+  /* two gentle filters in a row: no corner in the motion, about a twentieth of a second behind */
+  const a=1-Math.exp(-dt*36);for(let i=0;i<9;i++){mid[i]+=(pull[i]/sum-mid[i])*a;mouth[i]+=(mid[i]-mouth[i])*a}
+  gain+=((m?cl(.72+level*1.3,.72,1.16):1.02)-gain)*Math.min(1,dt*7);
+  const Z=LIPS.want[0];for(let j=0;j<31;j++){let v=0;for(let i=0;i<9;i++)v+=LIPS.want[i][j]*mouth[i];lipsNow[j]=Z[j]+(v-Z[j])*gain}
+  /* the mood sits in the corners of the mouth */
+  const up=feels.smile*5;for(let c=0;c<7;c++){const e=Math.abs(c-3)/3,l=up*e*e;for(let r=0;r<4;r++)lipsNow[c*4+r]-=l}lipsNow[28]-=feels.smile*2.4;lipsNow[29]+=feels.smile*2.4;
+  while(asks.length&&asks[0]<t-.4)asks.shift();
   if(!meter&&queueEnd&&time>queueEnd){queueEnd=0;marks=[];if(state==="talking")setState("idle")}}
+/* ---- what she feels about it: read from her own words, shown in brows, eyes, corners of the mouth and tilt ---- */
+const MOODS={warm:{smile:.25},happy:{smile:1.5,lift:.9,wide:-.35},concern:{smile:-1.25,inner:1.9,lift:.1,wide:.25,tilt:.045},surprise:{lift:2.1,wide:1.7,smile:-.1},curious:{one:1.7,lift:.35,tilt:-.05,smile:.5},playful:{smile:1.35,one:1.3,lift:-.1,wide:-.5,tilt:.055},serious:{smile:-.9,lift:-1.1,inner:-.9,wide:-.3}};
+const feels={smile:0,lift:0,inner:0,wide:0,one:0,tilt:0};let moodNow="warm",moodEnd=0;
+function setMood(n,secs=5){moodNow=MOODS[n]?n:"warm";moodEnd=time+secs}
+function emote(dt){if(time>moodEnd&&state!=="talking")moodNow="warm";const g=MOODS[moodNow],t=nowT(),ask=asks.length&&t>asks[0]-.75&&t<asks[0]+.3?1:0,k=1-Math.exp(-dt*4.2);
+  for(const n in feels){let to=g[n]||0;if(ask){if(n==="lift")to+=.6;if(n==="tilt")to+=.022}feels[n]+=(to-feels[n])*k}}
+function moodOf(s){s=s.toLowerCase();
+  return/\b(sorry|unfortunately|passed away|that's (rough|tough|hard)|worried|hospital|accident)\b/.test(s)?"concern":/\b(urgent|emergency|right away|careful|warning)\b/.test(s)?"serious":/\b(wow|whoa|really\?|no way|oh!)/.test(s)?"surprise":/\b(ha(ha)+|funny|kidding|joking|cheeky)\b/.test(s)?"playful":/\b(great|good news|love|congrat\w*|perfect|nice|awesome|happy|thank|glad|done)\b/.test(s)?"happy":/\?\s*$/.test(s)?"curious":"warm"}
 /* Head: carried by slow drift, answered by her voice. She nods into stressed words, tips on a pause, and looks back at him. */
 const N=(s,k)=>{const t=time*s+k*17.3,i=Math.floor(t),f=t-i,u=f*f*f*(f*(f*6-15)+10),h=n=>{const v=Math.sin(n*127.1+k*311.7)*43758.5453;return(v-Math.floor(v))*2-1};return mix(h(i),h(i+1),u)};
 const sp={y:[0,0],p:[0,0],r:[0,0],b:[0,0]},spring=(s,t,w,z,dt)=>{s[1]+=(w*w*(t-s[0])-2*z*w*s[1])*dt;s[0]+=s[1]*dt;return s[0]};
@@ -1409,12 +1464,12 @@ function head(dt){const k=calm.matches?.35:1,talk=now.shot.face?1:0,v=cl(slow*3)
   const w=now.shot.desk?.5:1;
   spring(sp.y,(turn*(.35+.65*v)+N(.45,1)*.28)*k*w,3.4,.85,dt);
   spring(sp.p,(N(.4,2)*.22+stress*.62*(.5+v)-(state==="listening"?0:.04))*k*w,7.5,.62,dt);
-  spring(sp.r,(tip+N(.3,3)*.018+sp.y[0]*.016)*k*w,3,.8,dt);
+  spring(sp.r,(tip+feels.tilt+N(.3,3)*.018+sp.y[0]*.016)*k*w,3,.8,dt);
   brow+=((stress*.75+cl(N(.5,5))*.25)*k-brow)*Math.min(1,dt*9);stress*=Math.exp(-dt*5.5);
   ph+=dt*mix(1.35,1.9,v);
   bl+=dt;if(time>blinkAt){bl=0;blinkAt=time+(Math.random()<.12?.34:rnd(2.4,4.6))}
   if(time>nextGlance){nextGlance=time+rnd(.5,2.2);glance=Math.random()<.75?[0,0]:[rnd(-1.6,1.6),rnd(-.8,.8)]}}
-function tick(dt){time+=dt;lips(dt);head(dt);direct();advance(dt);
+function tick(dt){time+=dt;emote(dt);lips(dt);head(dt);direct();advance(dt);
   for(let i=0;i<cues.length;i++)if(time>=cues[i][0])cues.splice(i--,1)[0][1]();
   const was=seen;seen=cl(seen+Math.sign(seenTo-seen)*Math.min(Math.abs(seenTo-seen),dt/.7));if(was&&!seen&&!here)onPresence?.(false,true)}
 
@@ -1429,15 +1484,17 @@ function layout(dt){const top=area.top*.72,room=area.top+area.height-top;       
 function draw(dt){const px=layout(dt),o=ss(0,1,seen);if(o!==shown){$("her").style.opacity=o.toFixed(3);shown=o}if(!seen&&!seenTo)return;
   gl.viewport(0,0,cv.width,cv.height);gl.uniform2f(U.res,innerWidth,innerHeight);gl.uniform2f(U.anchor,an[0],an[1]);gl.uniform1f(U.px,px);
   desk.style.transform=`translate(${an[0].toFixed(1)}px,${an[1].toFixed(1)}px) scale(${(px).toFixed(4)})`;
-  const g=(u,t)=>{const s=t.shot;gl.uniform4f(u,s.eye[0],s.eye[1],s.span/412,s.face?1:0)},A0=old||now;g(U.ga,A0);g(U.gb,now);
-  [A0.v?A0.tex:T.face,now.v?now.tex:T.face,T.mouths,T.lids].forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t)});gl.activeTexture(gl.TEXTURE4);
-  const f=ss(0,1,fade),L=t=>t.shot.face?1:t.shot.desk?.8:0;
+  const g=(u,t)=>{const s=t.shot;gl.uniform4f(u,s.eye[0],s.eye[1],s.span/412,s.face?1:s.track&&tracks[s.name]?2:0)},A0=old||now;g(U.ga,A0);g(U.gb,now);
+  const K=(u,t)=>{const l=t.shot.track&&tracks[t.shot.name];if(!l)return;const f=cl(t.at*24-.01,0,l.length-1.001),i=Math.round(f),m=l[i];gl.uniform4f(u,m[0],m[3],m[2],m[5])};K(U.ka,A0);K(U.kb,now);
+  [A0.v?A0.tex:T.face,now.v?now.tex:T.face,T.mouths,T.lids,T.matte].forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t)});gl.activeTexture(gl.TEXTURE5);
+  const f=ss(0,1,fade),L=t=>t.shot.face?1:t.shot.desk?.8:t.shot.as==="talking"?.45:0;
   gl.uniform1f(U.fade,f);gl.uniform1f(U.live,mix(L(A0),L(now),f));
   gl.uniform3f(U.head,sp.y[0]*.62,sp.p[0]*.62,sp.r[0]);gl.uniform3f(U.look,cl(-sp.y[0]*2.6+glance[0],-3,3),cl(-sp.p[0]*1.6+glance[1],-2,2),0);
-  const lid=bl<.07?ss(0,.07,bl):bl<.11?1:1-ss(.11,.24,bl);gl.uniform1f(U.blink,lid);gl.uniform1f(U.brow,brow);gl.uniform1f(U.jaw,jaw);
-  const b=Math.sin(ph);gl.uniform1f(U.breath,(b*.5+.5)*(calm.matches?.4:1));gl.uniform1fv(U["m[0]"],mouth);gl.drawArrays(gl.TRIANGLES,0,3)}
-function frame(dt){measure();gl.activeTexture(gl.TEXTURE4);tick(dt);draw(dt)}
-const ready=Promise.all(["face","mouths","lids"].map(load)).then(setup);
+  const lid=bl<.07?ss(0,.07,bl):bl<.11?1:1-ss(.11,.24,bl);gl.uniform1f(U.blink,lid);gl.uniform1f(U.brow,brow);gl.uniform4f(U.mood,feels.lift,feels.inner,feels.wide,feels.one);
+  const b=Math.sin(ph);gl.uniform1f(U.breath,(b*.5+.5)*(calm.matches?.4:1));gl.uniform1fv(U["w[0]"],mouth);gl.uniform4fv(U["want[0]"],lipsNow.slice(0,28));gl.uniform3f(U.wx,lipsNow[28],lipsNow[29],lipsNow[30]);gl.drawArrays(gl.TRIANGLES,0,3)}
+function frame(dt){measure();gl.activeTexture(gl.TEXTURE5);tick(dt);draw(dt)}
+let tracks={};
+const ready=Promise.all([...["face","lipset","lids","matte"].map(load),fetch(DIR+"tracks.json"+V).then(r=>r.json()).then(j=>tracks=j,()=>{})]).then(setup);
 cv.addEventListener("webglcontextlost",e=>{e.preventDefault();up=false});cv.addEventListener("webglcontextrestored",setup);
 /* iPhones may refuse video until the first touch */
 document.addEventListener("pointerdown",()=>{for(const t of takes)if(t===now||t===pending||t===old)t.v.play().catch(()=>{})},{passive:true});
@@ -1448,16 +1505,17 @@ const api={paused:false,frame,ready,setState,
   arrive(quietly){cues=[];if(here&&seenTo)return;here=true;seenTo=1;onPresence?.(true);state="idle";stateAt=time;if(!quietly)show("greeting",.2);else show("idle",.2)},
   leave(){if(!here)return;cues=[];marks=[];queueEnd=0;setState("idle");onPresence?.(false);later(.5,()=>show("greeting"));later(2.6,()=>{here=false;seenTo=0})},
   /* a typed reply: timed letter by letter, no sound */
-  say(text){const ch=[],st=[],ln=[];let t=time+.25;for(const c of text.slice(0,420)){const l=/[a-z]/i.test(c);ch.push(c);st.push(t);const d=l?("aeiou".includes(c.toLowerCase())?.085:.058):c===" "?.035:/[.?!]/.test(c)?.34:/[,;:]/.test(c)?.18:.02;ln.push(d);t+=d}clock=null;marks=script(ch,st,ln);queueEnd=t+.25;setState("talking")},
-  hush(){marks=[];queueEnd=0},
+  say(text){const ch=[],st=[],ln=[];let t=time+.25;for(const c of text.slice(0,420)){const l=/[a-z]/i.test(c);ch.push(c);st.push(t);const d=l?("aeiou".includes(c.toLowerCase())?.085:.058):c===" "?.035:/[.?!]/.test(c)?.34:/[,;:]/.test(c)?.18:.02;ln.push(d);t+=d}clock=null;asks=[];marks=script(ch,st,ln);queueEnd=t+.25;setState("talking")},
+  hush(){marks=[];asks=[];queueEnd=0},
   /* her live voice: f = loudness meter, c = the audio clock its letters are timed on */
-  listenTo(f,c){meter=f;clock=f?c||null:null;marks=[];queueEnd=0;if(!f)level=0},
+  listenTo(f,c){meter=f;clock=f?c||null:null;marks=[];asks=[];queueEnd=0;if(!f)level=0},
   letters(chars,starts,lens){speakLetters(script(chars,starts,lens))},
   work(on){busy=on;if(on)hold=0},
   greet(){if(here&&seenTo&&seen>.5)show("greeting");else this.arrive()},
   test(n){setState(n);if(n==="thinking")stateAt=time-.5;testing=n==="thinking"},
   touch(x,y){if(!here||!an||state!=="idle")return false;const k=Math.exp(an[2]);if(Math.abs(x-an[0])<230*k&&y>an[1]-360*k&&now.shot.name!=="greeting"){show("greeting");return true}return false},
-  play(){},react(){},lookAt(){}};
+  react(text){setMood(moodOf(text),6)},mood:setMood,gesture(n){if(state!=="talking")setState("talking");nextGesture=time+12;show(n,.34)},pastime(n){setState("idle");nextPastime=time+14;show(n,n==="muse"?.15:.34)},
+  get lips(){return lipsNow.slice()},play(){},lookAt(){}};
 let last=0;(function loop(t){requestAnimationFrame(loop);if(document.hidden||api.paused||!up){last=t;return}const dt=cl((t-last)/1000,0,.05);last=t;if(dt)frame(dt)})(0);
 return api})();
 
@@ -1522,8 +1580,14 @@ Eryn.onPresence = (on, gone) => { $("away").hidden = !gone; if (!on) bubble("");
     put("faders", "rect", { x: x - 2, y: 474, width: 4, height: 150, rx: 2, fill: "#07080c" });
     put("faders", "rect", { x: x - 12, y: 520 + (c * 37 % 60), width: 24, height: 34, rx: 6, fill: "#c9cede", class: "fad", style: `animation-delay:${-c * .7}s` });
   } }
-if (location.hash === "#states") document.body.append(el("div", { class: "states" }, ["idle", "listening", "thinking", "talking", "working"].map(n =>
-  el("button", { type: "button", onclick() { Eryn.hush(); Eryn.work(n === "working"); if (n === "talking") Eryn.say("Hey Eddie. I found three soundtracks that fit the scene. Want me to line them up for you?"); else Eryn.test(n); } }, cap(n)))));
+if (location.hash === "#states") {
+  const line = "Hey Eddie. I found three soundtracks that fit the scene, and the last one is my favourite. Want me to line them up for you?";
+  const put = (names, act) => el("div", {}, names.map(n => el("button", { type: "button", onclick() { act(n); } }, cap(n))));
+  document.body.append(el("div", { class: "states" },
+    put(["idle", "listening", "thinking", "working", "talking"], n => { Eryn.hush(); Eryn.work(n === "working"); Eryn.mood("warm"); if (n === "talking") Eryn.say(line); else Eryn.test(n); }),
+    put(["warm", "happy", "concern", "surprise", "curious", "playful", "serious"], n => { Eryn.work(false); Eryn.say(line); Eryn.mood(n, 12); }),
+    put(["explain", "palms", "smile", "muse", "attend"], n => { Eryn.work(false); if (n === "explain" || n === "palms") { Eryn.say(line); Eryn.gesture(n); } else { Eryn.hush(); Eryn.pastime(n); } })));
+}
 $("away").textContent = `Bring ${CONFIG.agentName} back`;
 $("away").addEventListener("click", () => { wake(); $("mic").focus({ preventScroll: true }); });
 
