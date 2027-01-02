@@ -100,6 +100,7 @@ a{color:var(--accent)}
 .stage::after{content:"";position:fixed;inset:auto 0 0;height:26vh;background:linear-gradient(transparent,rgb(21 25 54 /.5));pointer-events:none}
 .states{position:fixed;z-index:5;left:0;right:0;top:calc(env(safe-area-inset-top) + 64px);display:grid;gap:6px}
 .states div{display:flex;gap:6px;overflow-x:auto;padding:0 10px;scrollbar-width:none}
+.states .info{font-size:.8rem;color:#20264F;padding:0 14px}
 .states button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:22px;background:var(--glass);font-weight:600;font-size:.875rem}
 .app{position:relative;height:var(--app-h);display:flex;flex-direction:column;padding:0 12px env(safe-area-inset-bottom)}
 header.top{display:flex;align-items:flex-start;gap:4px;padding:calc(env(safe-area-inset-top) + 12px) 4px 0}
@@ -1153,10 +1154,12 @@ const voice = {
     const at = Math.max(run.playUntil, run.ctx.currentTime + 0.05);
     run.playUntil = at + buffer.duration;
     /* ElevenLabs sends the letters with their times: these shape her mouth */
-    const al = event.alignment || event.normalized_alignment;
-    const starts = al?.char_start_times_ms, chars = al?.chars;
-    if (chars?.length && starts?.length === chars.length)
-      Eryn.letters(chars, starts.map(ms => at + ms / 1000), (al.char_durations_ms || al.chars_durations_ms || []).map(ms => ms / 1000));
+    const al = event.alignment || event.normalized_alignment, chars = al?.chars, starts = al?.char_start_times_ms, lens = al?.char_durations_ms || [];
+    const secs = buffer.duration, fits = b => { const last = (starts[starts.length - 1] - b) / 1000; return last < secs + .25 && last > secs * .3; };
+    /* times count from this piece of audio, or from the start of the reply: accept either */
+    const base = chars?.length && starts?.length === chars.length ? (fits(0) ? 0 : fits(starts[0]) ? starts[0] : null) : null;
+    if (base !== null) Eryn.letters(chars, starts.map(ms => at + (ms - base) / 1000), lens.map(ms => ms / 1000));
+    else Eryn.sound(data, run.rate, at);                 // no usable letters: find the syllables in the sound before it plays
     run.queue.add(source);
     source.onended = () => {
       run.queue.delete(source);
@@ -1265,7 +1268,7 @@ document.addEventListener("click", e => {
    Everything is drawn on one canvas with her eyes held at the same spot, so states join without a jump. */
 const Eryn=(()=>{
 const cv=$("gl"),gl=cv.getContext("webgl2",{alpha:false,antialias:false,premultipliedAlpha:false});
-const DIR="presence/",V="?v=12",calm=matchMedia("(prefers-reduced-motion: reduce)");
+const DIR="presence/",V="?v=21",calm=matchMedia("(prefers-reduced-motion: reduce)");
 const cl=(x,a=0,b=1)=>x<a?a:x>b?b:x,mix=(a,b,t)=>a+(b-a)*t,rnd=(a,b)=>a+Math.random()*(b-a),ss=(a,b,x)=>{x=cl((x-a)/(b-a));return x*x*(3-2*x)};
 /* eye = midpoint between her eyes, span = beanie width, in clip pixels. zoom = size on stage. */
 const SHOTS={
@@ -1278,12 +1281,17 @@ const SHOTS={
   /* gestures she makes while talking: filmed bodies, tracked so the live mouth rides on them */
   explain:{file:"explain.mp4",eye:[395,372],span:412,zoom:1,as:"talking",then:"talking",track:1},
   palms:{file:"palms.mp4",eye:[391,318],span:360,zoom:.98,as:"talking",then:"talking",track:1},
+  offer:{file:"offer.mp4",eye:[391,318],span:360,zoom:.98,as:"talking",then:"talking",track:1},
+  aside:{file:"aside.mp4",eye:[391,318],span:360,zoom:.98,as:"talking",then:"talking",track:1},
+  wide:{file:"wide.mp4",eye:[395,372],span:412,zoom:.97,as:"talking",then:"talking",track:1},
+  ponder:{file:"ponder.mp4",eye:[345,345],span:440,zoom:1,as:"thinking",then:"thinking"},
   /* small things she does while she waits */
+  watch:{file:"watch.mp4",eye:[318,248],span:288,zoom:.9,as:"idle",then:"idle"},
   smile:{file:"smile.mp4",eye:[395,372],span:412,zoom:.96,as:"idle",then:"idle"},
   muse:{file:"muse.mp4",eye:[330,330],span:440,zoom:.97,as:"idle",then:"idle"},
   attend:{file:"attend.mp4",eye:[322,246],span:288,zoom:.95,as:"idle",then:"idle"}
 };
-const GESTURES=["explain","palms"],PASTIMES=["smile","muse","attend"];
+const GESTURES=["offer","explain","aside","palms","wide"],PASTIMES=["smile","attend","watch","muse"];
 /* Her nine filmed mouths, measured: for each, seven points along the lips (top edge, both sides of the
    opening, bottom edge), the corners and the chin. "want" is the same with the camera tilt taken out. */
 const LIPS={"have":[[54.0,54.0,54.0,54.0,58.0,64.0,64.0,68.7,55.7,67.7,67.7,81.7,58.0,69.0,69.0,89.0,57.7,67.3,67.3,84.0,60.5,63.3,63.3,70.7,56.0,56.0,56.0,56.0,42.0,148.0,126],[59.7,59.7,59.7,59.7,56.0,65.7,70.0,80.0,51.0,64.0,77.3,94.3,51.7,63.0,79.7,98.7,53.3,64.0,76.7,94.7,59.3,64.7,69.0,80.0,60.7,60.7,60.7,60.7,52.3,141.3,136],[54.3,54.3,54.3,54.3,57.7,63.3,69.0,77.0,51.0,62.0,72.3,92.3,51.7,61.0,73.3,98.7,51.7,62.0,72.3,94.7,58.0,63.3,67.7,75.7,54.0,54.0,54.0,54.0,43.7,151.0,131],[61.3,61.3,61.3,61.3,58.0,65.3,74.7,82.3,51.0,64.0,85.7,97.3,51.7,62.3,90.0,102.7,52.7,63.7,86.7,96.7,59.3,64.7,74.7,80.0,61.0,61.0,61.0,61.0,48.3,144.3,129],[66.3,66.3,66.3,66.3,62.0,69.7,85.7,91.0,54.0,67.7,96.7,104.7,53.7,66.3,100.7,111.7,54.7,67.3,99.7,113.3,61.3,68.0,85.7,106.0,62.7,62.7,62.7,62.7,46.0,141.3,138],[69.3,69.3,69.3,69.3,60.7,70.0,78.3,88.0,53.7,65.7,86.7,101.7,54.3,64.7,88.0,108.0,55.0,66.0,84.7,106.7,63.7,69.0,76.3,92.3,67.3,67.3,67.3,67.3,56.7,138.3,138],[78.0,78.0,78.0,78.0,62.7,77.0,84.7,97.3,57.0,72.0,95.0,109.3,57.3,71.7,98.7,114.0,59.3,72.3,96.0,112.7,69.3,75.3,84.0,102.7,76.0,76.0,76.0,76.0,62.7,132.0,138.7],[78.0,78.0,78.0,78.0,63.0,76.7,78.0,88.7,54.0,69.0,77.7,98.7,54.0,67.3,76.7,103.0,55.0,68.3,75.3,102.7,63.3,72.0,73.0,95.3,70.7,70.7,70.7,70.7,57.3,131.3,130],[69.7,69.7,69.7,69.7,61.3,70.0,72.7,79.7,52.3,63.7,78.7,93.7,50.7,62.7,81.3,98.0,53.3,63.7,78.0,97.0,61.7,66.0,67.7,84.7,64.7,64.7,64.7,64.7,56.0,140.0,127]],"want":[[54.0,54.0,54.0,54.0,58.0,64.0,64.0,68.7,55.7,67.7,67.7,81.7,58.0,69.0,69.0,89.0,57.7,67.3,67.3,84.0,60.5,63.3,63.3,70.7,56.0,56.0,56.0,56.0,42.0,148.0,126],[60.1,60.1,60.1,60.1,57.2,65.3,69.6,80.0,51.9,64.0,77.1,94.5,51.7,63.0,79.7,98.7,52.4,64.0,76.9,94.5,58.1,65.1,69.4,80.0,60.3,60.3,60.3,60.3,50.9,139.9,136],[54.2,54.2,54.2,54.2,57.8,63.3,68.5,76.5,51.3,62.0,72.3,93.2,51.7,61.0,73.3,98.7,51.4,62.0,72.3,93.8,57.9,63.3,68.2,76.2,54.1,54.1,54.1,54.1,41.9,149.2,131],[61.2,61.2,61.2,61.2,58.5,65.1,74.7,81.4,51.6,63.9,86.1,97.1,51.7,62.3,90.0,102.7,52.1,63.8,86.3,96.9,58.8,64.9,74.7,80.9,61.1,61.1,61.1,61.1,47.3,143.3,129],[65.0,65.0,65.0,65.0,61.7,69.1,85.7,96.6,54.3,67.5,97.8,107.9,53.7,66.3,100.7,111.7,54.4,67.5,98.6,110.1,61.6,68.6,85.7,100.4,64.0,64.0,64.0,64.0,47.0,142.3,138],[68.5,68.5,68.5,68.5,61.8,69.6,77.5,89.6,54.2,65.8,86.0,103.6,54.3,64.7,88.0,108.0,54.5,65.9,85.5,104.8,62.6,69.4,77.0,90.7,68.0,68.0,68.0,68.0,54.8,136.4,138],[77.2,77.2,77.2,77.2,65.2,76.4,84.4,99.3,57.9,72.1,95.4,110.6,57.3,71.7,98.7,114.0,58.4,72.2,95.6,111.4,66.8,75.9,84.3,100.7,76.8,76.8,76.8,76.8,60.9,130.2,138.7],[75.3,75.3,75.3,75.3,63.1,74.9,76.1,91.2,54.4,68.7,76.8,100.2,54.0,67.3,76.7,103.0,54.6,68.6,76.2,101.2,63.2,73.8,74.9,92.8,73.4,73.4,73.4,73.4,57.8,131.8,130],[67.8,67.8,67.8,67.8,61.5,68.5,70.8,81.6,52.7,63.7,78.4,94.9,50.7,62.7,81.3,98.0,52.9,63.7,78.3,95.8,61.5,67.5,69.6,82.8,66.6,66.6,66.6,66.6,53.8,137.8,127]]};
@@ -1299,7 +1307,7 @@ uniform vec3 head;uniform vec3 look;uniform float blink,brow,breath;uniform floa
 const vec2 SZ=vec2(720.,1280.);
 vec3 wall(vec2 q){return mix(vec3(.966,.957,.94),vec3(.85,.832,.795),smoothstep(-250.,1050.,q.y));}
 /* q: position around her eyes in face units (the talking frame's pixels) */
-vec2 move(vec2 q){                                         // where this pixel comes from
+vec2 move(vec2 q){if(q.y>760.)return q;                                         // where this pixel comes from
   vec2 r=q;float up=1.-smoothstep(140.,300.,q.y);
   for(int i=0;i<2;i++){vec2 d=(r-vec2(5.,-20.))/vec2(210.,235.);float z=sqrt(max(0.,1.-dot(d,d)));
     vec2 k=r-vec2(8.,190.);float s=sin(head.z),c=cos(head.z);
@@ -1330,7 +1338,7 @@ vec3 speak(vec3 under,vec2 s,float solid){
     vec2 a=(clamp(vec2(x,y),vec2(.75),vec2(191.25,165.25))+vec2(float(n%3),float(n/3))*vec2(192.,166.))/vec2(576.,498.);sum+=textureLod(tm,a,0.).rgb*w[n];tot+=w[n];}
   return tot>0.?mix(under,sum/tot,k):under;}
 /* brows and eyes, in resting-face pixels. mood = brow lift, inner brows up, eyes wider, one brow */
-vec2 feel(vec2 s){vec2 d=vec2(0.),b=(s-vec2(405.,302.))/vec2(130.,30.);d.y+=(brow+mood.x)*7.*exp(-dot(b,b)*1.2);
+vec2 feel(vec2 s){if(s.y<215.||s.y>455.||s.x<210.||s.x>590.)return vec2(0.);vec2 d=vec2(0.),b=(s-vec2(405.,302.))/vec2(130.,30.);d.y+=(brow+mood.x)*7.*exp(-dot(b,b)*1.2);
   vec2 c=(s-vec2(382.,302.))/vec2(40.,26.);d.y+=mood.y*7.*exp(-dot(c,c)*1.3);vec2 o=(s-vec2(462.,300.))/vec2(56.,28.);d.y+=mood.w*8.*exp(-dot(o,o)*1.3);
   for(int i=0;i<2;i++){vec2 e=i==0?vec2(333.,364.):vec2(457.,362.);vec2 f=(s-e)/vec2(27.,20.);d-=look.xy*(1.-smoothstep(.35,1.,dot(f,f)));vec2 g=(s-e)/vec2(66.,46.);d-=(s-e)*vec2(.35,1.)*mood.z*.11*exp(-dot(g,g)*1.6);}
   return d;}
@@ -1343,7 +1351,7 @@ vec3 face(sampler2D t,vec4 g,vec2 q){vec2 s=q+g.xy,m0=s;s+=feel(s);
 vec3 gesture(sampler2D t,vec4 g,vec4 k,vec2 q){vec2 s=q*g.z+g.xy,r=s-k.zw;float n=dot(k.xy,k.xy);vec2 b=vec2(k.x*r.x+k.y*r.y,k.x*r.y-k.y*r.x)/n;
   vec2 f=feel(b);f=f*vec2(1.)+look.xy*0.;vec2 s2=s+vec2(k.x*f.x-k.y*f.y,k.y*f.x+k.x*f.y);
   return mix(wall(q),speak(tex(t,s2/SZ),b,0.),edge(q,s,g.z));}
-void main(){vec2 q=(v*res-anchor)/px;vec2 r=mix(q,move(q),live);
+void main(){vec2 q=(v*res-anchor)/px;if(abs(q.x)>470.||q.y<-400.){o=vec4(wall(q),1.);return;}vec2 r=mix(q,move(q),live);
   vec3 c=gb.w>1.5?gesture(tb,gb,kb,r):gb.w>.5?face(tb,gb,r):film(tb,gb,r);
   if(fade<1.){vec3 a=ga.w>1.5?gesture(ta,ga,ka,r):ga.w>.5?face(ta,ga,r):film(ta,ga,r);c=mix(a,c,fade);}
   o=vec4(c,1.);}`;
@@ -1394,14 +1402,15 @@ function direct(){if(time<hold)return;let want=state;const a=time-stateAt;
   const cur=(pending||now).shot;
   if((cur.as||cur.name)===want&&cur.name!==want)return;                       // a gesture or pastime plays itself out
   if(cur.name===want){                                                       // settled: is it time for something more?
-    if(want==="talking"&&here&&!pending&&fade===1&&time>nextGesture&&(meter?quiet<.15&&ahead()>.9:queueEnd-time>1.6)&&now.shot.face){nextGesture=time+rnd(9,14);show(GESTURES[turnG++%GESTURES.length],.34);return}
+    if(want==="talking"&&here&&!pending&&fade===1&&time>nextGesture&&(meter?quiet<.15&&ahead()>.9:queueEnd-time>1.6)&&now.shot.face){nextGesture=time+rnd(4.5,8);show(GESTURES[turnG++%GESTURES.length],.34);return}
     if(want==="idle"&&here&&!pending&&fade===1&&time>nextPastime&&seenTo){nextPastime=time+rnd(12,20);{const n=PASTIMES[turnP++%PASTIMES.length];show(n,n==="muse"?.15:.34)}}
     return}
-  {if(want==="talking")nextGesture=time+rnd(1.1,2.2);if(want==="idle")nextPastime=time+rnd(8,14);
+  {if(want==="thinking"&&turnK++%2){show("ponder",.14);return}
+    if(want==="talking")nextGesture=time+rnd(1.1,2.2);if(want==="idle")nextPastime=time+rnd(8,14);
     show(want,want==="thinking"||cur.name==="thinking"||cur.name==="muse"?.14:want==="talking"?.17:.26);if(want==="working")hold=time+1.1}
   desk.classList.toggle("on",now.shot.desk===1&&!(pending&&!pending.shot.desk))}
 const desk=$("desk");
-let nextGesture=0,nextPastime=9,turnG=0,turnP=0;
+let nextGesture=0,nextPastime=9,turnG=0,turnP=0,turnK=0;
 
 /* ---- the live face ----
    Letters come with her audio from ElevenLabs, timed to the sound. Each letter pulls her lips towards its
@@ -1411,7 +1420,7 @@ const S=1,E=2,A=3,AH=4,UH=5,O=6,W=7,R=8,M=0;
 const SHAPE={a:A,e:E,i:E,o:O,u:UH,y:E,m:M,b:M,p:M,f:R,v:R,w:W,r:R,q:W,l:S,h:UH,s:S,z:S,t:S,d:S,n:S,c:S,g:S,k:S,j:R,x:S};
 /* how firmly a letter insists: lips must meet for m, b, p; the tongue letters barely move them */
 const FIRM={m:2.6,b:2.6,p:2.6,f:1.3,v:1.3,w:1.25,q:1.1,r:.7,j:.8,s:.55,z:.55,t:.34,d:.34,n:.3,l:.4,c:.4,g:.3,k:.3,h:.25,x:.5};
-const pull=new Float32Array(9),mid=new Float32Array(9),mouth=new Float32Array(9),lipsNow=LIPS.want[0].slice();mouth[0]=mid[0]=1;
+const pull=new Float64Array(9),mid=new Float64Array(9),mouth=new Float32Array(9),lipsNow=LIPS.want[0].slice();mouth[0]=mid[0]=1;
 let marks=[],asks=[],clock=null,meter=null,queueEnd=0,level=0,slow=0,quiet=9,stress=0,lastStress=-9,gain=1;
 /* chars + start times (seconds on the given clock) -> timed mouths */
 function script(chars,starts,lens){const out=[];const s=chars.map(c=>c.toLowerCase());
@@ -1424,24 +1433,64 @@ function script(chars,starts,lens){const out=[];const s=chars.map(c=>c.toLowerCa
   for(let i=0;i<s.length;i++)if(s[i]==="?")asks.push(starts[i]);
   return out}
 const nowT=()=>clock?clock():time;
+/* Syllables from sound. Loudness is smoothed the way a jaw moves, each peak is a vowel, and the balance of low,
+   middle and bright sound says which. Runs on audio that has not been played yet, so nothing lags. */
+const HZ=[250,420,650,900,1200,1900,2500,3100],snd={end:-9,env:[],band:[],t0:0,rest:null};
+function heard(data,rate,at){
+  const hop=Math.round(rate*.01),win=Math.round(rate*.024);
+  if(Math.abs(at-snd.end)>.06){snd.env=[];snd.band=[];snd.t0=at;snd.rest=null}
+  let d=data;if(snd.rest){d=new Float32Array(snd.rest.length+data.length);d.set(snd.rest);d.set(data,snd.rest.length)}
+  let k=0;for(;k+win<=d.length;k+=hop){let e=0;for(let i=0;i<win;i++)e+=d[k+i]*d[k+i];snd.env.push(Math.sqrt(e/win));
+    snd.band.push(HZ.map(f=>{const c=2*Math.cos(2*Math.PI*f/rate);let a=0,b=0;for(let i=0;i<win;i++){const w=.5-.5*Math.cos(2*Math.PI*i/win),x=d[k+i]*w+c*a-b;b=a;a=x}return Math.sqrt(Math.max(0,a*a+b*b-c*a*b))/win}))}
+  snd.rest=d.slice(k);snd.end=at+data.length/rate;
+  const n=snd.env.length,from=Math.max(0,n-260),t=i=>snd.t0+i*.01+.012,sm=new Float32Array(n);
+  for(let i=from;i<n;i++){let s=0,w=0;for(let q=-9;q<=9;q++)if(snd.env[i+q]!==undefined){const g=Math.exp(-q*q/(2*3.4*3.4));s+=g*Math.pow(snd.env[i+q],.7);w+=g}sm[i]=s/w}
+  let top=.03;for(let i=from;i<n;i++)top=Math.max(top,sm[i]);snd.top=Math.max(top,(snd.top||0)*.9);
+  const cut=t(from+12),keep=marks.filter(x=>!x.snd||(x.at+x.end)/2<cut),out=[];let lastI=-99,low=0;
+  for(let i=from+2;i<n-1;i++){if((t(i)<cut&&from>0)||sm[i]<snd.top*.16||sm[i]<sm[i-1]||sm[i]<=sm[i+1]&&i<n-2)continue;
+    let dip=sm[i];for(let q=Math.max(lastI,i-25);q<i;q++)if(q>=from)dip=Math.min(dip,sm[q]);
+    if(lastI>0&&(i-lastI<9||dip>sm[i]*.93)){continue}
+    let b=HZ.map(()=>0);for(let q=-3;q<=3;q++)if(snd.band[i+q])b=b.map((v,z)=>v+snd.band[i+q][z]);
+    const lo=b[0]+b[1],md=b[2]+b[3]+b[4]*.7,hi=(b[5]+b[6]+b[7])*1.8,all=lo+md+hi+1e-6,amp=cl(.45+.75*sm[i]/snd.top,.5,1.15);
+    const key=hi/all>.34?E:md/all>.5?(amp>.95?AH:A):lo/all>.66?(md/all<.2?W:O):UH;
+    out.push({at:t(i)-.07,end:t(i)+.07,k:key,vowel:true,firm:1,amp,snd:1});
+    if(lastI>0&&dip<sm[i]*.42){let q=lastI;for(let z=lastI;z<i;z++)if(sm[z]<sm[q])q=z;out.push({at:t(q)-.03,end:t(q)+.03,k:dip<snd.top*.09?M:S,vowel:false,firm:.8,amp:.8,snd:1})}
+    lastI=i}
+  marks=keep.concat(out).sort((a,b)=>a.at-b.at)}
 const ahead=()=>marks.length?marks[marks.length-1].end-nowT():0;                // seconds of speech still to come
-function speakLetters(list){const t=nowT();marks=marks.filter(x=>x.end>t-.35).concat(list)}
-function lips(dt){const m=meter&&meter(),t=nowT();let lv=m?m.level:0,on=false;pull.fill(0);
-  for(const x of marks){if(x.at>t+.42)break;const c=(x.at+x.end)/2,r=(x.end-x.at)*.5+(x.firm>2?.034:x.vowel?.062:.046),d=(t-c)/r,g=Math.exp(-d*d*.8)*x.firm;
-    if(g>.004)pull[x.k]+=g;if(t>x.at-.03&&t<x.end+.03)on=true;
-    if(x.vowel&&t>=x.at&&!x.hit){x.hit=1;if(time-lastStress>.6&&Math.random()<.45){lastStress=time;stress=1}}}
-  while(marks.length&&marks[0].end<t-.35)marks.shift();
-  if(!m&&on)lv=.5;                                                               // typed reply, no sound
-  if(m&&!marks.length&&lv>.02){pull[E]=m.wide*1.3;pull[W]=m.round>.3?(1-m.jaw)*m.round:0;pull[O]=m.round*m.jaw*1.4;pull[A]=Math.max(0,m.jaw-.1)*1.3;pull[AH]=Math.max(0,m.jaw-.5)*2;pull[S]=.3}
-  level+=(lv-level)*Math.min(1,dt*(lv>level?14:7));slow+=(lv-slow)*Math.min(1,dt*3);
-  if(lv>slow*1.5+.07&&time-lastStress>.6){lastStress=time;stress=1}
-  quiet=lv>.04||on?0:quiet+dt;
-  pull[M]+=.1+(m?cl((.05-level)/.05)*1.6:0)+(on||m&&lv>.03?0:.8);                 // lips rest together when there is nothing to say
-  let sum=0;for(const v of pull)sum+=v;
-  /* two gentle filters in a row: no corner in the motion, about a twentieth of a second behind */
-  const a=1-Math.exp(-dt*36);for(let i=0;i<9;i++){mid[i]+=(pull[i]/sum-mid[i])*a;mouth[i]+=(mid[i]-mouth[i])*a}
-  gain+=((m?cl(.72+level*1.3,.72,1.16):1.02)-gain)*Math.min(1,dt*7);
-  const Z=LIPS.want[0];for(let j=0;j<31;j++){let v=0;for(let i=0;i<9;i++)v+=LIPS.want[i][j]*mouth[i];lipsNow[j]=Z[j]+(v-Z[j])*gain}
+function speakLetters(list){const t=nowT();marks=marks.filter(x=>x.end>t-.6).concat(list)}
+/* Phones report the audio clock in steps. Keep our own steady clock and lean it gently towards theirs. */
+let steady=null,source="";
+function nowS(dt){const t=nowT();if(steady===null||Math.abs(t-steady)>.12)return steady=t;steady+=dt;steady+=(t-steady)*Math.min(1,dt*3);return steady}
+/* Where the mouth should be at time t: every letter is a smooth hill, wide enough to run into its neighbours,
+   and the mouth is their weighted average. That is smooth by construction, with no lag and nothing to catch up. */
+const LEAD=.03;
+function shapeAt(t,to){to.fill(0);let shut=0,talk=0;
+  for(const x of marks){const c=(x.at+x.end)/2;if(c>t+.5)break;const d=t-c;
+    if(x.k===M){const g=Math.exp(-d*d/(2*.040*.040));shut=Math.max(shut,g);talk=Math.max(talk,Math.exp(-d*d/(2*.12*.12)));continue}
+    const r=x.vowel?Math.max(.078,(x.end-x.at)*.55):.064,g=Math.exp(-d*d/(2*r*r));to[x.k]+=g*(x.vowel?1:x.firm*.62);talk=Math.max(talk,Math.exp(-d*d/(2*.13*.13)))}
+  let sum=.09;for(let i=1;i<9;i++)sum+=to[i];for(let i=1;i<9;i++)to[i]/=sum;
+  /* lips meet for m, b, p, and rest together in a real pause */
+  const open=(1-.94*shut)*Math.min(1,talk*1.5);let s=0;for(let i=1;i<9;i++){to[i]*=open;s+=to[i]}to[0]=1-s}
+const look9=new Float64Array(9);look9[0]=1;
+function lips(dt){const m=meter&&meter(),t=nowS(dt)+LEAD;let lv=m?m.level:0;
+  while(marks.length&&marks[0].end<t-.6)marks.shift();
+  const near=marks.length&&marks[0].at<t+.1&&ahead()>-.1;let size=1;if(marks.length&&marks[0].amp!==undefined){let n=0,d=0;for(const x of marks){const c=(x.at+x.end)/2-t;if(c>.4)break;const g=Math.exp(-c*c/(2*.09*.09));n+=g*(x.amp??1);d+=g}size=d>1e-4?n/d:1}
+  for(const x of marks){if(x.at>t)break;if(x.vowel&&!x.hit){x.hit=1;if(time-lastStress>.7&&Math.random()<.4){lastStress=time;stress=1}}}
+  if(!m&&near)lv=.5;                                                             // typed reply, no sound
+  level+=(lv-level)*Math.min(1,dt*(lv>level?9:3.5));slow+=(lv-slow)*Math.min(1,dt*2.2);
+  quiet=lv>.04||near?0:quiet+dt;
+  let speed=26;
+  if(marks.length)shapeAt(t,pull);
+  else{pull.fill(0);speed=11;                                                    // no letters: follow the sound, unhurried
+    if(m&&level>.03){pull[E]=m.wide*1.1;pull[W]=m.round>.3?(1-m.jaw)*m.round*.8:0;pull[O]=m.round*m.jaw*1.2;pull[A]=Math.max(0,m.jaw-.1)*1.3;pull[AH]=Math.max(0,m.jaw-.55)*1.4;pull[S]=.35}
+    let s=.25;for(let i=1;i<9;i++)s+=pull[i];const o=cl(level*9);for(let i=1;i<9;i++)pull[i]*=o/s;pull[0]=Math.max(0,1-pull.reduce((a,b)=>a+b,0))}
+  /* shape: a light finishing filter. picture (teeth, tongue, shine): changes at about half that pace, so it never flickers */
+  const a=1-Math.exp(-dt*speed),b=1-Math.exp(-dt*Math.min(speed,13));
+  for(let i=0;i<9;i++){mid[i]+=(pull[i]-mid[i])*a;look9[i]+=(mid[i]-look9[i])*b}
+  let s9=0;for(let i=0;i<9;i++)s9+=(mouth[i]=i?look9[i]:look9[0]*.55);if(s9>0)for(let i=0;i<9;i++)mouth[i]/=s9;
+  gain+=((m?cl(1.16+level*.5,1.16,1.38):1.28)*size-gain)*Math.min(1,dt*(size===1?2.5:16));
+  const Z=LIPS.want[0];for(let j=0;j<31;j++){let v=0;for(let i=0;i<9;i++)v+=LIPS.want[i][j]*mid[i];lipsNow[j]=Z[j]+(v-Z[j])*gain}
   /* the mood sits in the corners of the mouth */
   const up=feels.smile*5;for(let c=0;c<7;c++){const e=Math.abs(c-3)/3,l=up*e*e;for(let r=0;r<4;r++)lipsNow[c*4+r]-=l}lipsNow[28]-=feels.smile*2.4;lipsNow[29]+=feels.smile*2.4;
   while(asks.length&&asks[0]<t-.4)asks.shift();
@@ -1474,8 +1523,8 @@ function tick(dt){time+=dt;emote(dt);lips(dt);head(dt);direct();advance(dt);
   const was=seen;seen=cl(seen+Math.sign(seenTo-seen)*Math.min(Math.abs(seenTo-seen),dt/.7));if(was&&!seen&&!here)onPresence?.(false,true)}
 
 /* ---- layout: her eyes sit in the free part of the screen, sized to fit it ---- */
-let area=null,an=null,shown=-1;
-function measure(){const d=Math.min(2.5,devicePixelRatio||1),w=innerWidth,h=innerHeight;if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
+let area=null,an=null,shown=-1,sharp=2,pace=16,lowFor=0;
+function measure(){const d=Math.min(sharp,devicePixelRatio||1),w=innerWidth,h=innerHeight;if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
   const f=["free","loginFree"].map($).find(e=>e&&e.getClientRects().length),r=f&&f.getBoundingClientRect();area=r&&r.height>40?r:{left:0,top:0,width:w,height:h}}
 function layout(dt){const top=area.top*.72,room=area.top+area.height-top;                       // the beanie may sit behind the header line
   const fit=Math.min(area.width*.7/412,room*.72/520)*mix(old?old.shot.zoom:now.shot.zoom,now.shot.zoom,ss(0,1,fade));
@@ -1505,18 +1554,21 @@ const api={paused:false,frame,ready,setState,
   arrive(quietly){cues=[];if(here&&seenTo)return;here=true;seenTo=1;onPresence?.(true);state="idle";stateAt=time;if(!quietly)show("greeting",.2);else show("idle",.2)},
   leave(){if(!here)return;cues=[];marks=[];queueEnd=0;setState("idle");onPresence?.(false);later(.5,()=>show("greeting"));later(2.6,()=>{here=false;seenTo=0})},
   /* a typed reply: timed letter by letter, no sound */
-  say(text){const ch=[],st=[],ln=[];let t=time+.25;for(const c of text.slice(0,420)){const l=/[a-z]/i.test(c);ch.push(c);st.push(t);const d=l?("aeiou".includes(c.toLowerCase())?.085:.058):c===" "?.035:/[.?!]/.test(c)?.34:/[,;:]/.test(c)?.18:.02;ln.push(d);t+=d}clock=null;asks=[];marks=script(ch,st,ln);queueEnd=t+.25;setState("talking")},
-  hush(){marks=[];asks=[];queueEnd=0},
+  say(text){const ch=[],st=[],ln=[];let t=time+.25;for(const c of text.slice(0,420)){const l=/[a-z]/i.test(c);ch.push(c);st.push(t);const d=l?("aeiou".includes(c.toLowerCase())?.085:.058):c===" "?.035:/[.?!]/.test(c)?.34:/[,;:]/.test(c)?.18:.02;ln.push(d);t+=d}clock=null;steady=null;asks=[];marks=script(ch,st,ln);queueEnd=t+.25;setState("talking")},
+  hush(){marks=[];asks=[];queueEnd=0;steady=null},
   /* her live voice: f = loudness meter, c = the audio clock its letters are timed on */
-  listenTo(f,c){meter=f;clock=f?c||null:null;marks=[];asks=[];queueEnd=0;if(!f)level=0},
-  letters(chars,starts,lens){speakLetters(script(chars,starts,lens))},
+  listenTo(f,c){meter=f;clock=f?c||null:null;marks=[];asks=[];steady=null;queueEnd=0;if(!f)level=0},
+  sound(data,rate,at){source="sound";heard(data,rate,at)},
+  letters(chars,starts,lens){source="letters";speakLetters(script(chars,starts,lens))},
   work(on){busy=on;if(on)hold=0},
   greet(){if(here&&seenTo&&seen>.5)show("greeting");else this.arrive()},
   test(n){setState(n);if(n==="thinking")stateAt=time-.5;testing=n==="thinking"},
   touch(x,y){if(!here||!an||state!=="idle")return false;const k=Math.exp(an[2]);if(Math.abs(x-an[0])<230*k&&y>an[1]-360*k&&now.shot.name!=="greeting"){show("greeting");return true}return false},
-  react(text){setMood(moodOf(text),6)},mood:setMood,gesture(n){if(state!=="talking")setState("talking");nextGesture=time+12;show(n,.34)},pastime(n){setState("idle");nextPastime=time+14;show(n,n==="muse"?.15:.34)},
-  get lips(){return lipsNow.slice()},play(){},lookAt(){}};
-let last=0;(function loop(t){requestAnimationFrame(loop);if(document.hidden||api.paused||!up){last=t;return}const dt=cl((t-last)/1000,0,.05);last=t;if(dt)frame(dt)})(0);
+  react(text){setMood(moodOf(text),6)},mood:setMood,gesture(n){if(state!=="talking")setState("talking");nextGesture=time+12;show(n,.34)},pastime(n){setState(n==="ponder"?"thinking":"idle");nextPastime=time+14;show(n,n==="muse"||n==="ponder"?.15:.34)},
+  get info(){return `mouth: ${source||"waiting"}, ${Math.round(1000/pace)} fps, sharpness ${sharp}`},get lips(){return lipsNow.slice()},play(){},lookAt(){}};
+let last=0;(function loop(t){requestAnimationFrame(loop);if(document.hidden||api.paused||!up){last=t;return}const real=t-last,dt=cl(real/1000,0,.05);last=t;if(!dt)return;frame(dt);
+  /* if this phone can't keep up, draw a little softer rather than skip frames */
+  if(real<200){pace+=(real-pace)*.03;lowFor=pace>21?lowFor+1:0;if(lowFor>90&&sharp>1.25){sharp-=.25;lowFor=0;pace=16}}})(0);
 return api})();
 
 /* ---------- stage, drawer, header, start ---------- */
@@ -1582,11 +1634,12 @@ Eryn.onPresence = (on, gone) => { $("away").hidden = !gone; if (!on) bubble("");
   } }
 if (location.hash === "#states") {
   const line = "Hey Eddie. I found three soundtracks that fit the scene, and the last one is my favourite. Want me to line them up for you?";
+  const info = el("div", { class: "info" }); setInterval(() => info.textContent = Eryn.info, 500);
   const put = (names, act) => el("div", {}, names.map(n => el("button", { type: "button", onclick() { act(n); } }, cap(n))));
   document.body.append(el("div", { class: "states" },
     put(["idle", "listening", "thinking", "working", "talking"], n => { Eryn.hush(); Eryn.work(n === "working"); Eryn.mood("warm"); if (n === "talking") Eryn.say(line); else Eryn.test(n); }),
     put(["warm", "happy", "concern", "surprise", "curious", "playful", "serious"], n => { Eryn.work(false); Eryn.say(line); Eryn.mood(n, 12); }),
-    put(["explain", "palms", "smile", "muse", "attend"], n => { Eryn.work(false); if (n === "explain" || n === "palms") { Eryn.say(line); Eryn.gesture(n); } else { Eryn.hush(); Eryn.pastime(n); } })));
+    put(["offer", "explain", "aside", "palms", "wide", "ponder", "smile", "attend", "watch", "muse"], n => { Eryn.work(false); if (["offer", "explain", "aside", "palms", "wide"].includes(n)) { Eryn.say(line); Eryn.gesture(n); } else { Eryn.hush(); Eryn.pastime(n); } }), info));
 }
 $("away").textContent = `Bring ${CONFIG.agentName} back`;
 $("away").addEventListener("click", () => { wake(); $("mic").focus({ preventScroll: true }); });
