@@ -8,6 +8,7 @@ Two tabs: **Chat** (type to Eryn) and **Alerts** (every call she takes). One web
 | `calls.json` | Made-up sample calls. |
 | `sample-recording.mp3` | Sample audio, not a real call. |
 | `manifest.webmanifest`, `icon.png` | iPhone Home Screen name and icon. |
+| `preview.webmanifest` | The same for the preview, so its Home Screen icon opens the preview. Delete it when the preview becomes the main app. |
 | `worker.js` | Private backend. Paste into Cloudflare. It does not need to be on GitHub. |
 
 > **Keep real data out of this repo.** Free GitHub Pages sites are public. Never commit real calls, transcripts, recordings, API keys or your passcode. Real calls reach the app only through the Worker, behind the passcode.
