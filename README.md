@@ -54,9 +54,9 @@ The app now runs with sample calls and demo replies.
 
 ## Eryn's own brain (preview.html)
 
-`preview.html` is the filmed Eryn: clips in `presence/` for the quiet states, and a live face driven by her voice when she talks. Add `#states` to its address to step through every state.
+`preview.html` is the filmed Eryn: clips in `presence/` for the quiet states, and a live face driven by her voice when she talks. Add `#states` to its address to step through every state. When a job takes a while she moves to her workstation (the `desk-*.mp4` clips) and comes back to talk; this is automatic. Her lips are drawn from 28 real mouths filmed in her speaking clips (`lipset.webp`).
 
-`eryn-brain-worker.js` is her brain. ElevenLabs handles her ears and voice and asks this Worker what to say; the Worker asks Claude. Create a Worker named `eryn-brain`, paste the file in, and add three secrets: `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` and `APP_PASSCODE` (the same passcode as the app). Until it answers, the preview uses the phone agent. The header shows which brain is on during a voice chat.
+`eryn-brain-worker.js` is her brain. ElevenLabs handles her ears and voice and asks this Worker what to say; the Worker asks Claude. Create a Worker named `eryn-brain`, paste the file in, and add three secrets: `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY` and `APP_PASSCODE` (the same passcode as the app). Until it answers, the preview uses the phone agent. The header shows which brain is on during a voice chat. An optional fourth secret, `ARCHER_PASSCODE`, opens `POST /archer` for Archer. `GET /check` with either passcode makes one tiny real request and reports whether everything works.
 
 ## Feed format
 
