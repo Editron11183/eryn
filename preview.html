@@ -1174,11 +1174,14 @@ const reader = {
     this.root.scrollTop = top;
   }
 };
+const CHECKING = /\b(?:(?:let me|i'll) (?:just |quickly |go )?(?:check|look|see|find|search|pull|dig|get|grab|read|have a look|take a look)|one (?:moment|second|sec)|(?:give me|just) a (?:moment|second|sec|minute)|hang on|hold on)\b[^.?!]*[.!\u2026\s]*$/i;
 const browser = {
   view: null, steps: [], at: -1, isOpen: false,
   working: false,                        // she is looking something up right now
   shut: false,                           // you closed it during this answer: it stays closed until the next one
   ticket: "", last: 0, off: false, turn: 0, until: 0, fed: false, over: true,
+  going: new Map(), shutRuns: new Set(),  // voice: answers she is still looking things up for, and when each was last heard from
+  stepAt: 0, guess: 0,
 
   use(view) { this.view = view; $("paneView").replaceChildren(); view.mount($("paneView")); this.draw(); },
 
@@ -1202,6 +1205,39 @@ const browser = {
       if (turn === this.turn) { this.steps.forEach(s => s.live = false); this.busy(false); }
     })();
   },
+  /* Voice: follow her for as long as the chat is open. He never has to type or tap for her to go to her desk.
+     Her Worker says when each answer is finished. What ElevenLabs sends can't tell us: its reply event may come while she is still searching. */
+  follow(ticket, live) {
+    this.shut = this.fed = false; this.over = true; this.going.clear(); this.shutRuns.clear();
+    const turn = ++this.turn;
+    this.off = !CONFIG.chat.brainUrl;
+    if (!ticket || this.off) return;
+    if (ticket !== this.ticket) { this.ticket = ticket; this.last = 0; }
+    (async () => {
+      while (turn === this.turn && live() && !this.off) {
+        await this.fetch();
+        if (turn !== this.turn) return;
+        for (const [run, at] of this.going) if (Date.now() - at > 30000) this.finish(run);      // the line to her Worker broke: don't leave her there
+        await new Promise(r => setTimeout(r, 700));
+      }
+    })();
+  },
+  finish(run) {
+    this.shutRuns.add(run);
+    if (this.going.delete(run) && !this.going.size) this.busy(false);
+  },
+  drop() { for (const run of [...this.going.keys()]) this.finish(run); this.unguess(); },       // he spoke over her: she turns to him
+  /* No database on the Worker, so no steps: her own "let me check", followed by silence, is the sign that she has gone to look. */
+  guessFrom(run) {
+    if (!this.off || !this.ticket || !CHECKING.test(run.spoken)) return;
+    run.spoken = "";
+    this.guess = setTimeout(() => {
+      if (voice.run !== run || run.queue.size) return;
+      this.busy(true, "type");
+      this.guess = setTimeout(() => this.unguess(), 15000);
+    }, 350);
+  },
+  unguess() { clearTimeout(this.guess); if (this.guess && this.off) this.busy(false); this.guess = 0; },
   async fetch() {
     try {
       const res = await fetch(`${CONFIG.chat.brainUrl}/feed`, { method: "POST", cache: "no-store",
@@ -1223,8 +1259,11 @@ const browser = {
     this.busy(false);
   },
   add(s) {
+    if (s.kind === "end") return this.finish(s.run);
     this.fed = true;
-    if (s.kind === "ask") return this.busy(!this.over, "mull");                          // a question to a consultant: nothing to show, but she is thinking
+    const spoken = voice.on, on = spoken ? !this.shutRuns.has(s.run) : !this.over;
+    if (spoken && on) { this.going.set(s.run, Date.now()); this.stepAt = Date.now(); }
+    if (s.kind === "ask") return this.busy(on, "mull");                          // a question to a consultant: nothing to show, but she is thinking
     const known = this.steps.find(x => x.id === s.id);
     if (known) { for (const k in s) if (s[k] !== "" && s[k] != null) known[k] = s[k]; }
     else {
@@ -1234,13 +1273,13 @@ const browser = {
       if (following) this.at = this.steps.length - 1;
       if (!this.shut) this.open();
     }
-    this.busy(!this.over, s.kind === "page" ? "review" : s.done ? "review" : "type");    // typing a search, then reading what came back
+    this.busy(on, s.kind === "page" ? "review" : s.done ? "review" : "type");    // typing a search, then reading what came back
     this.draw();
   },
   busy(on, part) {
     if (on || this.working) Eryn.work(on, part);
     if (on && voice.on && voice.run && !voice.run.queue.size) voice.status("Looking it up");
-    if (!on && voice.on && $("voiceStatus").textContent === "Looking it up") voice.status("Thinking");       // found it: her words are on their way
+    if (!on && voice.on && $("voiceStatus").textContent === "Looking it up") voice.status(voice.run?.playedAt > this.stepAt || voice.run?.spoken && !CHECKING.test(voice.run.spoken) ? "Listening" : "Thinking");       // found it: her words are on their way
     this.working = on;
     $("pane").classList.toggle("busy", on);
   },
@@ -1318,7 +1357,7 @@ const voice = {
 
   async start() {
     if (this.on || waitingReply || !live) return;
-    const run = this.run = { queue: new Set(), playUntil: 0, interruptedAt: 0, rate: 16000, connected: false };
+    const run = this.run = { queue: new Set(), playUntil: 0, interruptedAt: 0, spoken: "", playedAt: 0, rate: 16000, connected: false };
     const current = () => this.run === run;
     this.on = true; this.note = ""; failedText = null;
     this.status("Connecting…");
@@ -1350,6 +1389,7 @@ const voice = {
       const address = await liveAgent.address();
       if (!current()) return;
 
+      browser.follow(liveAgent.extra.secret__brain_ticket, current);
       const ws = run.ws = new WebSocket(address);
       run.timer = setTimeout(() => { if (current() && !run.connected) this.end(`Couldn't reach ${CONFIG.agentName}. Check your connection.`); }, 15000);
       ws.onopen = () => ws.send(JSON.stringify({
@@ -1389,7 +1429,7 @@ const voice = {
     Eryn.listenTo(null); Eryn.setState("idle");
     if (run.byHerself) sound("off");
     if (note) foldChat(false);
-    browser.answered();
+    browser.drop(); browser.turn++; browser.answered();
     if (!note && !$("app").hidden) Eryn.leave();        // the session is over: a nod, and she fades out
     run.mic?.getTracks().forEach(t => t.stop());
     run.ws?.close();
@@ -1416,6 +1456,7 @@ const voice = {
     else if (m.type === "interruption") {
       run.interruptedAt = m.interruption_event?.event_id || 0;
       this.silence(run);
+      run.spoken = ""; browser.drop();
       this.status("Listening");
     } else if (m.type === "ping") run.ws.send(JSON.stringify({ type: "pong", event_id: m.ping_event?.event_id }));
     else if (m.type === "user_transcript") {
@@ -1426,19 +1467,18 @@ const voice = {
         else if (text.split(/\s+/).length > 4 || NOT_BYE.test(text.toLowerCase())) this.stay(run);   // he had more to say
         run.answered = false;
         if (run.closing) this.wrapUp(run);
-        browser.watch(liveAgent.extra.secret__brain_ticket);
-        if (!run.queue.size) this.status("Thinking");
+        run.spoken = ""; browser.unguess(); browser.shut = false;
+        if (!run.queue.size) this.status(browser.working ? "Looking it up" : "Thinking");
       }
     } else if (m.type === "agent_tool_request") {          // she is off doing something for him
       if (!/end_call|skip_turn/.test(m.agent_tool_request?.tool_name || "")) Eryn.work(true);
     } else if (m.type === "agent_tool_response") {
-      Eryn.work(false);
+      if (!browser.working) Eryn.work(false);
       if (/skip_turn/.test(m.agent_tool_response?.tool_name || "") && !run.queue.size) this.status("Listening");   // it wasn't meant for her: she stays quiet
       if (/end_call/.test(m.agent_tool_response?.tool_name || "")) { run.closing = run.answered = true; this.wrapUp(run); }
     } else if (m.type === "agent_response") {
       const text = (m.agent_response_event?.agent_response || "").trim();
       if (text) {
-        browser.answered();
         addMessage("agent", text);
         Eryn.react(text);
         /* Her own sign-off counts too, as long as it isn't a question. */
@@ -1492,12 +1532,13 @@ const voice = {
     if (base !== null) Eryn.letters(chars, starts.map(ms => at + (ms - base) / 1000), lens.map(ms => ms / 1000));
     else Eryn.sound(data, run.rate, at);                 // no usable letters: find the syllables in the sound before it plays
     run.queue.add(source);
+    browser.unguess(); run.playedAt = Date.now(); if (chars) run.spoken = (run.spoken + chars.join("")).slice(-160);
     source.onended = () => {
       run.queue.delete(source);
-      if (this.run === run && !run.queue.size) { this.status(browser.working ? "Looking it up" : "Listening"); if (run.closing) this.wrapUp(run); }
+      if (this.run === run && !run.queue.size) { this.status(browser.working ? "Looking it up" : "Listening"); browser.guessFrom(run); if (run.closing) this.wrapUp(run); }
     };
     source.start(at);
-    this.status(`${CONFIG.agentName} is speaking`);
+    this.status("Speaking");
   },
 
   /* She ends the session herself: once goodbye has been said and her last words have played. */
@@ -1521,7 +1562,7 @@ const voice = {
 
   status(text) {
     $("voiceStatus").textContent = text;
-    Eryn.setState(text === "Thinking" || text === "Looking it up" ? "thinking" : text.endsWith("speaking") ? "speaking" : "listening");
+    Eryn.setState(text === "Thinking" || text === "Looking it up" ? "thinking" : text === "Speaking" ? "speaking" : "listening");
   }
 };
 
