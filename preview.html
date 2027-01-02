@@ -1174,6 +1174,7 @@ const reader = {
     this.root.scrollTop = top;
   }
 };
+const DESK_TIME = 4;                     // seconds at her desk, at least, before she answers
 const CHECKING = /\b(?:(?:let me|i'll) (?:just |quickly |go )?(?:check|look|see|find|search|pull|dig|get|grab|read|have a look|take a look)|one (?:moment|second|sec)|(?:give me|just) a (?:moment|second|sec|minute)|hang on|hold on)\b[^.?!]*[.!\u2026\s]*$/i;
 const browser = {
   view: null, steps: [], at: -1, isOpen: false,
@@ -1181,7 +1182,7 @@ const browser = {
   shut: false,                           // you closed it during this answer: it stays closed until the next one
   ticket: "", last: 0, off: false, turn: 0, until: 0, fed: false, over: true,
   going: new Map(), shutRuns: new Set(),  // voice: answers she is still looking things up for, and when each was last heard from
-  stepAt: 0, guess: 0,
+  stepAt: 0, guess: 0, wait: 0,
 
   use(view) { this.view = view; $("paneView").replaceChildren(); view.mount($("paneView")); this.draw(); },
 
@@ -1224,9 +1225,14 @@ const browser = {
   },
   finish(run) {
     this.shutRuns.add(run);
-    if (this.going.delete(run) && !this.going.size) this.busy(false);
+    if (!this.going.delete(run) || this.going.size) return;
+    const now = voice.run;
+    if (!now || now.queue.size || now.spoken && !CHECKING.test(now.spoken)) return this.busy(false);      // she is answering, or has answered
+    this.busy(true, "review");
+    clearTimeout(this.wait); this.wait = setTimeout(() => this.busy(false), 9000);                          // no answer came after all
   },
-  drop() { for (const run of [...this.going.keys()]) this.finish(run); this.unguess(); },       // he spoke over her: she turns to him
+  spoke() { if (this.working && !this.going.size) { clearTimeout(this.wait); this.busy(false); } },
+  drop() { for (const run of this.going.keys()) this.shutRuns.add(run); this.going.clear(); clearTimeout(this.wait); this.unguess(); this.busy(false); },       // he spoke over her: she turns to him
   /* No database on the Worker, so no steps: her own "let me check", followed by silence, is the sign that she has gone to look. */
   guessFrom(run) {
     if (!this.off || !this.ticket || !CHECKING.test(run.spoken)) return;
@@ -1323,10 +1329,13 @@ const browser = {
 /* Runs on the audio thread: averages the mic down to 16 kHz and posts 100 ms PCM16 chunks. */
 const MIC_WORKLET = `
 registerProcessor("mic-pcm16", class extends AudioWorkletProcessor {
-  constructor() { super(); this.step = sampleRate / 16000; this.need = this.step; this.sum = 0; this.out = new Int16Array(1600); this.n = 0; }
+  constructor() { super(); this.step = sampleRate / 16000; this.need = this.step; this.sum = 0; this.out = new Int16Array(1600); this.n = 0; this.mic = this.hers = this.count = 0; }
   process(inputs) {
-    const input = inputs[0][0];
+    const input = inputs[0][0], hers = inputs[1]?.[0];
     if (!input) return true;
+    for (const v of input) this.mic += v * v;
+    if (hers) for (const v of hers) this.hers += v * v;
+    this.count += input.length;
     for (const sample of input) {
       let left = 1;
       while (left > 1e-9) {
@@ -1336,13 +1345,37 @@ registerProcessor("mic-pcm16", class extends AudioWorkletProcessor {
           const v = Math.max(-1, Math.min(1, this.sum / this.step));
           this.out[this.n++] = v < 0 ? v * 32768 : v * 32767;
           this.sum = 0; this.need = this.step;
-          if (this.n === this.out.length) { this.port.postMessage(this.out.slice().buffer); this.n = 0; }
+          if (this.n === this.out.length) {
+            this.port.postMessage({ sound: this.out.slice().buffer, mic: Math.sqrt(this.mic / this.count), hers: Math.sqrt(this.hers / this.count) });
+            this.n = this.mic = this.hers = this.count = 0;
+          }
         }
       }
     }
     return true;
   }
 });`;
+
+/* Her voice comes out of the speaker and back in through the microphone. The phone's own echo removal doesn't always catch it,
+   and then ElevenLabs hears "someone" talking, stops her mid-sentence and sends her own words back as his.
+   While she is speaking, this learns how loud she sounds in this room and passes on only what is clearly louder: him.
+   "sound" is a tenth of a second; "mic" and "hers" are its loudness in the microphone and in the speaker. Returns what to send. */
+function echoGuard() {
+  const SILENCE = new ArrayBuffer(3200), at = (list, p) => list.length ? [...list].sort((a, b) => a - b)[Math.floor((list.length - 1) * p)] : 0;
+  let before = [], out = [], leak = [], room = [], loud = [], open = 0;
+  return ({ sound, mic, hers }) => {
+    out.push(hers); if (out.length > 6) out.shift();
+    const her = Math.max(...out);
+    if (her < .003) { room.push(mic); if (room.length > 120) room.shift(); before = []; loud = []; open = 0; return [sound]; }
+    if (!open) { leak.push(mic / her); if (leak.length > 50) leak.shift(); }
+    const learned = leak.length >= 12, over = learned && mic > Math.max(at(leak, .8) * her * 1.9, at(room, .4) * 2.5, .012);
+    loud.push(over); if (loud.length > 4) loud.shift();
+    if (open) { open = over ? 8 : open - 1; return [sound]; }
+    if (loud.filter(Boolean).length >= 3) { open = 8; const first = before; before = []; return [...first, sound]; }      // it's him: include how he started
+    before.push(sound); if (before.length > 4) before.shift();
+    return [SILENCE];
+  };
+}
 
 /* Words that mean the conversation is over. "Dad said bye" or "don't hang up" must not count. */
 const BYE_WORDS = /\b(good ?bye|bye(?: bye)?|good night|talk (?:to you )?(?:soon|later|tomorrow)|see you(?: later| soon| tomorrow)?|catch you later|that(?:'s| is| will be|'ll be) (?:all|it|everything)|(?:i'm|we're|i am|we are) (?:all )?(?:done|good|finished)|nothing else|end the (?:call|chat|conversation|session)|hang up|you can go)\b/;
@@ -1357,7 +1390,7 @@ const voice = {
 
   async start() {
     if (this.on || waitingReply || !live) return;
-    const run = this.run = { queue: new Set(), playUntil: 0, interruptedAt: 0, spoken: "", playedAt: 0, rate: 16000, connected: false };
+    const run = this.run = { queue: new Set(), playUntil: 0, interruptedAt: 0, spoken: "", playedAt: 0, askedAt: 0, held: null, went: false, rate: 16000, connected: false };
     const current = () => this.run === run;
     this.on = true; this.note = ""; failedText = null;
     this.status("Connecting…");
@@ -1400,8 +1433,10 @@ const voice = {
       ws.onmessage = e => { if (current()) this.receive(run, JSON.parse(e.data)); };
       ws.onclose = e => {
         if (!current()) return;
-        if (e.code === 1000 && run.connected) {          // a normal goodbye: let the last words finish
-          run.mic.getTracks().forEach(t => t.stop());
+        if (run.connected && !run.closing && (/duration/i.test(e.reason || "") || Date.now() - run.since > 595e3)) {
+          this.end("Voice chats stop after a set time. Tap the mic to carry on where you left off.");
+        } else if (e.code === 1000 && run.connected) {          // a normal goodbye: let the last words finish
+          run.mic.getTracks().forEach(t => t.stop()); this.letGo(run);
           setTimeout(() => { if (current()) this.end(); }, Math.max(0, run.playUntil - ctx.currentTime) * 1000 + 100);
         } else {
           this.end(`${run.connected ? "The voice chat dropped." : `Couldn't reach ${CONFIG.agentName}.`} ${e.reason ? `Reason given: ${e.reason}` : "Check your connection."}`);
@@ -1446,7 +1481,7 @@ const voice = {
       if (!out || (format.user_input_audio_format || "pcm_16000") !== "pcm_16000")
         return this.end(`${CONFIG.agentName}'s audio format isn't supported here. Set it to PCM 16000 Hz in ElevenLabs.`);
       run.rate = Number(out[1]);
-      run.connected = true;
+      run.connected = true; run.since = Date.now();
       clearTimeout(run.timer);
       run.ws.send(JSON.stringify({ type: "contextual_update", text: liveAgent.context(messages.slice(-8), true) }));
       this.openMic(run); updateHeader();
@@ -1456,7 +1491,7 @@ const voice = {
     else if (m.type === "interruption") {
       run.interruptedAt = m.interruption_event?.event_id || 0;
       this.silence(run);
-      run.spoken = ""; browser.drop();
+      run.spoken = ""; run.held = null; run.went = false; browser.drop();
       this.status("Listening");
     } else if (m.type === "ping") run.ws.send(JSON.stringify({ type: "pong", event_id: m.ping_event?.event_id }));
     else if (m.type === "user_transcript") {
@@ -1467,7 +1502,8 @@ const voice = {
         else if (text.split(/\s+/).length > 4 || NOT_BYE.test(text.toLowerCase())) this.stay(run);   // he had more to say
         run.answered = false;
         if (run.closing) this.wrapUp(run);
-        run.spoken = ""; browser.unguess(); browser.shut = false;
+        run.spoken = ""; run.went = false; run.askedAt = Date.now(); browser.unguess(); browser.shut = false;
+        if (run.held) this.letGo(run);
         if (!run.queue.size) this.status(browser.working ? "Looking it up" : "Thinking");
       }
     } else if (m.type === "agent_tool_request") {          // she is off doing something for him
@@ -1500,11 +1536,12 @@ const voice = {
   },
 
   openMic(run) {
-    const node = new AudioWorkletNode(run.ctx, "mic-pcm16", { channelCount: 1, channelCountMode: "explicit" });
+    const node = new AudioWorkletNode(run.ctx, "mic-pcm16", { numberOfInputs: 2, channelCount: 1, channelCountMode: "explicit" }), guard = echoGuard();
     node.port.onmessage = e => {
       if (this.run !== run || run.ws.readyState !== 1) return;
-      run.ws.send(JSON.stringify({ user_audio_chunk: btoa(String.fromCharCode(...new Uint8Array(e.data))) }));
+      for (const sound of guard(e.data)) run.ws.send(JSON.stringify({ user_audio_chunk: btoa(String.fromCharCode(...new Uint8Array(sound))) }));
     };
+    run.out.connect(node, 0, 1);           // what she is saying, to compare with
     const source = run.ctx.createMediaStreamSource(run.mic);
     source.connect(node);
     run.ear = run.ctx.createAnalyser(); run.ear.fftSize = 1024; source.connect(run.ear);
@@ -1516,26 +1553,69 @@ const voice = {
     if (!event.audio_base_64 || event.event_id < run.interruptedAt) return;   // late audio from a cut-off reply
     const raw = atob(event.audio_base_64), count = raw.length >> 1;
     if (!count) return;
-    const buffer = run.ctx.createBuffer(1, count, run.rate), data = buffer.getChannelData(0);
+    const data = new Float32Array(count);
     for (let i = 0; i < count; i++)
       data[i] = ((raw.charCodeAt(2 * i) | raw.charCodeAt(2 * i + 1) << 8) << 16 >> 16) / 32768;
+    /* ElevenLabs sends the letters with their times: these shape her mouth */
+    const al = event.alignment || event.normalized_alignment, chars = al?.chars, starts = al?.char_start_times_ms, lens = al?.char_durations_ms || [];
+    const secs = count / run.rate, fits = b => { const last = (starts[starts.length - 1] - b) / 1000; return last < secs + .25 && last > secs * .3; };
+    /* times count from this piece of audio, or from the start of the reply: accept either */
+    const base = chars?.length && starts?.length === chars.length ? (fits(0) ? 0 : fits(starts[0]) ? starts[0] : null) : null;
+    const piece = { data, chars: base === null ? null : chars, starts: base === null ? [] : starts.map(ms => (ms - base) / 1000), lens: lens.map(ms => ms / 1000) };
+    if (run.held) return void run.held.push(piece);
+    const rest = this.lookingUp(run, piece);
+    if (!rest) return this.speak(run, piece);
+    /* "Let me check." Then she goes and does it: the answer waits until he has seen her at her desk. */
+    const cut = Math.round(piece.starts[rest] * run.rate), part = (from, to, a, b) => ({ data: data.slice(from, to), chars: chars.slice(a, b),
+      starts: piece.starts.slice(a, b).map(t => t - from / run.rate), lens: piece.lens.slice(a, b) });
+    this.speak(run, part(0, cut, 0, rest));
+    run.held = cut < count ? [part(cut, count, rest)] : [];
+    this.atDesk(run);
+  },
+  /* Where the answer starts, if this piece holds the end of "let me check" (once per thing he asks). 0 if it doesn't. */
+  lookingUp(run, piece) {
+    if (run.went || !piece.chars) return 0;
+    for (let i = 0, said = run.spoken; i < piece.chars.length; i++) {
+      said += piece.chars[i];
+      if (/[.!\u2026]/.test(piece.chars[i]) && !/[.!\u2026]/.test(piece.chars[i + 1] || "") && CHECKING.test(said)) return Math.min(i + 1, piece.chars.length - 1) || 1;
+    }
+    return 0;
+  },
+  atDesk(run) {
+    run.went = true;
+    const words = run.playUntil, asked = Date.now();
+    const look = setInterval(() => {
+      if (this.run !== run || !run.held) return clearInterval(look);
+      const past = run.ctx.currentTime - words, really = browser.going.size || browser.stepAt > (run.askedAt || asked) - 4000 || browser.off && !!browser.ticket;
+      if (past < 0) return;
+      if (really) {                                                                   // she types it in, then reads what came back, however fast it came
+        const part = past < 1.7 || browser.off ? "type" : browser.steps.at(-1)?.kind !== "page" && browser.steps.at(-1)?.done === undefined && browser.going.size ? "type" : "review";
+        browser.working ? Eryn.work(true, part) : browser.busy(true, part);
+      }
+      if (run.held.length && past > (really ? DESK_TIME : 1.2)) { clearInterval(look); this.letGo(run); }
+      else if (!run.held.length && past > 25) { clearInterval(look); run.held = null; browser.going.clear(); browser.busy(false); this.status("Listening"); }              // nothing ever came
+    }, 100);
+  },
+  letGo(run) { const held = run.held || []; run.held = null; held.forEach(p => this.speak(run, p)); },
+  speak(run, { data, chars, starts, lens }) {
+    if (!data.length) return;
+    const buffer = run.ctx.createBuffer(1, data.length, run.rate);
+    buffer.copyToChannel(data, 0);
     const source = run.ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(run.out);
     const at = Math.max(run.playUntil, run.ctx.currentTime + 0.05);
     run.playUntil = at + buffer.duration;
-    /* ElevenLabs sends the letters with their times: these shape her mouth */
-    const al = event.alignment || event.normalized_alignment, chars = al?.chars, starts = al?.char_start_times_ms, lens = al?.char_durations_ms || [];
-    const secs = buffer.duration, fits = b => { const last = (starts[starts.length - 1] - b) / 1000; return last < secs + .25 && last > secs * .3; };
-    /* times count from this piece of audio, or from the start of the reply: accept either */
-    const base = chars?.length && starts?.length === chars.length ? (fits(0) ? 0 : fits(starts[0]) ? starts[0] : null) : null;
-    if (base !== null) Eryn.letters(chars, starts.map(ms => at + (ms - base) / 1000), lens.map(ms => ms / 1000));
+    if (chars) Eryn.letters(chars, starts.map(t => at + t), lens);
     else Eryn.sound(data, run.rate, at);                 // no usable letters: find the syllables in the sound before it plays
     run.queue.add(source);
     browser.unguess(); run.playedAt = Date.now(); if (chars) run.spoken = (run.spoken + chars.join("")).slice(-160);
+    browser.spoke();
     source.onended = () => {
       run.queue.delete(source);
-      if (this.run === run && !run.queue.size) { this.status(browser.working ? "Looking it up" : "Listening"); browser.guessFrom(run); if (run.closing) this.wrapUp(run); }
+      if (this.run !== run || run.queue.size) return;
+      if (run.held) { if (!browser.working) this.status("Thinking"); else this.status("Looking it up"); return; }
+      this.status(browser.working ? "Looking it up" : "Listening"); browser.guessFrom(run); if (run.closing) this.wrapUp(run);
     };
     source.start(at);
     this.status("Speaking");
@@ -1544,7 +1624,7 @@ const voice = {
   /* She ends the session herself: once goodbye has been said and her last words have played. */
   wrapUp(run) {
     clearTimeout(run.finish);
-    if (run.queue.size) return;                         // still talking; checked again when she stops
+    if (run.queue.size || run.held?.length) return;      // still talking; checked again when she stops
     run.finish = setTimeout(() => {
       if (this.run !== run || !run.closing || run.queue.size) return;
       run.byHerself = true;
@@ -1819,11 +1899,30 @@ const FIRM={m:2.6,b:2.6,p:2.6,f:1.3,v:1.3,w:1.25,q:1.1,r:.7,j:.8,s:.55,z:.55,t:.
 const pull=new Float64Array(9),mid=new Float64Array(9),mouth=new Float32Array(9),lipsNow=LIPS.want[0].slice();mouth[0]=mid[0]=1;
 let marks=[],asks=[],clock=null,meter=null,queueEnd=0,level=0,slow=0,quiet=9,stress=0,lastStress=-9,gain=1;
 /* chars + start times (seconds on the given clock) -> timed mouths */
-function script(chars,starts,lens){const out=[];const s=chars.map(c=>c.toLowerCase());
+/* The letters arrive as written, not as spoken: "2026", "$5", "17,500+", "PDF". Turn those into the sounds she makes. */
+const ONES="zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" "),TENS=",,twenty,thirty,forty,fifty,sixty,seventy,eighty,ninety".split(",");
+const NAMES={a:"ay",b:"bee",c:"see",d:"dee",e:"ee",f:"ef",g:"jee",h:"aitch",i:"eye",j:"jay",k:"kay",l:"el",m:"em",n:"en",o:"oh",p:"pee",q:"kew",r:"ar",s:"es",t:"tee",u:"yoo",v:"vee",w:"doubleyoo",x:"ex",y:"why",z:"zee"};
+const SIGNS={"%":"percent","$":"dollars","\u20ac":"euros","\u00a3":"pounds","&":"and","+":"plus","@":"at","#":"number","=":"equals","\u00b0":"degrees","/":"slash","*":"star","\u00d7":"times"};
+const number=n=>n<20?ONES[n]:n<100?TENS[n/10|0]+(n%10?" "+ONES[n%10]:""):n<1000?ONES[n/100|0]+" hundred"+(n%100?" "+number(n%100):""):n<1e6?number(n/1000|0)+" thousand"+(n%1000?" "+number(n%1000):""):n<1e9?number(n/1e6|0)+" million"+(n%1e6?" "+number(n%1e6):""):String(n).split("").map(d=>ONES[d]||"").join(" ");
+function spoken(t){                                                             // one written piece -> the words she says
+  if(/^[a-z]+$/i.test(t))return t.split("").map(c=>NAMES[c.toLowerCase()]).join(" ");
+  return t.replace(/(\d),(?=\d{3})/g,"$1").replace(/\d+|[^\d]/g,(x,i,all)=>{
+    if(/\d/.test(x))return" "+(all[i-1]==="."&&/\d/.test(all[i-2]||"")||x.length>1&&x[0]==="0"||x.length>9?x.split("").map(d=>ONES[d]).join(" "):/^(1[1-9]|20)\d\d$/.test(x)&&x%1000>9?number(x/100|0)+(x%100?" "+(x%100<10?"oh ":"")+number(x%100):" hundred"):number(+x))+" ";
+    return x==="."&&/\d/.test(all[i+1]||"")?" point ":" "+(SIGNS[x]||"")+" "}).replace(/\s+/g," ").trim()}
+function sayable(chars,starts,lens){
+  const text=chars.map(c=>c.length===1?c:c[0]||" ").join(""),C=[],S=[],L=[];
+  const piece=/[\d%$\u20ac\u00a3&+@#=\u00b0\/*\u00d7](?:[.,:]?[\d%$\u20ac\u00a3&+@#=\u00b0\/*\u00d7])*|\b(?:[b-df-hj-np-tv-xz]{1,5}|[B-DF-HJ-NP-TV-XZ]{2,5})\b(?!['\u2019])/g;
+  let from=0;const copy=to=>{for(;from<to;from++){let c=text[from].toLowerCase().normalize("NFD")[0];
+    if(/\p{L}/u.test(c)&&SHAPE[c]===undefined)c="u";C.push(c);S.push(starts[from]);L.push(lens[from]||0)}};   // any other alphabet: an open, neutral mouth
+  for(const m of text.matchAll(piece)){const end=m.index+m[0].length-1,says=spoken(m[0]);if(!says)continue;
+    copy(m.index);const at=starts[m.index],secs=Math.max(starts[end]+(lens[end]||.06)-at,.05),each=secs/says.length;
+    [...says].forEach((c,i)=>{C.push(c);S.push(at+i*each);L.push(each)});from=end+1}
+  copy(text.length);return[C,S,L]}
+function script(chars,starts,lens){const out=[];[chars,starts,lens]=sayable(chars,starts,lens);const s=chars;
   for(let i=0;i<s.length;i++){const c=s[i],two=c+(s[i+1]||"");let k=SHAPE[c],skip=0;
     if(k===undefined)continue;
     if(two==="th"){k=S;skip=1}else if(two==="sh"||two==="ch"){k=R;skip=1}else if(two==="oo"||two==="ou"){k=W;skip=1}else if(two==="ee"||two==="ea"){k=E;skip=1}else if(two==="ow"){k=O;skip=1}else if(two==="ai"||two==="ay"){k=A;skip=1}
-    else if(c==="e"&&!/[a-z]/.test(s[i+1]||"")&&/[a-z]/.test(s[i-1]||""))continue;       // silent final e
+    else if(c==="e"&&!/[a-z]/.test(s[i+1]||"")&&/[aeiouy]/.test(s.slice(0,i).join("").split(/[^a-z]/).pop()))continue;       // silent final e, but not in "me", "be", "the"
     else if(c==="a"&&!/[a-z]/.test(s[i-1]||""))k=AH;
     const at=starts[i],end=starts[i+skip]+(lens[i+skip]||.06),vowel="aeiou".includes(c);out.push({at,end:Math.max(end,at+.045),k,vowel,firm:vowel?1:FIRM[c]??.4});i+=skip}
   for(let i=0;i<s.length;i++)if(s[i]==="?")asks.push(starts[i]);
@@ -1864,7 +1963,8 @@ const LEAD=.03;
 function shapeAt(t,to){to.fill(0);let shut=0,talk=0;
   for(const x of marks){const c=(x.at+x.end)/2;if(c>t+.5)break;const d=t-c;
     if(x.k===M){const g=Math.exp(-d*d/(2*.040*.040));shut=Math.max(shut,g);talk=Math.max(talk,Math.exp(-d*d/(2*.12*.12)));continue}
-    const r=x.vowel?Math.max(.078,(x.end-x.at)*.55):.064,g=Math.exp(-d*d/(2*r*r));to[x.k]+=g*(x.vowel?1:x.firm*.62);talk=Math.max(talk,Math.exp(-d*d/(2*.13*.13)))}
+    const r=x.vowel?Math.max(.078,(x.end-x.at)*.55):.064,g=Math.exp(-d*d/(2*r*r)),off=Math.max(0,Math.abs(d)-(x.end-x.at)/2);      // a long-held sound stays open until it ends
+    to[x.k]+=g*(x.vowel?1:x.firm*.62);talk=Math.max(talk,Math.exp(-off*off/(2*.12*.12)))}
   let sum=.09;for(let i=1;i<9;i++)sum+=to[i];for(let i=1;i<9;i++)to[i]/=sum;
   /* lips meet for m, b, p, and rest together in a real pause */
   const open=(1-.94*shut)*Math.min(1,talk*1.5);let s=0;for(let i=1;i<9;i++){to[i]*=open;s+=to[i]}to[0]=1-s}
@@ -1888,6 +1988,12 @@ function lips(dt){const m=meter&&meter(),t=nowS(dt)+LEAD;let lv=m?m.level:0;
   else{pull.fill(0);speed=7.5;                                                    // no letters: follow the sound, unhurried
     if(m&&level>.03){pull[E]=m.wide*1.1;pull[W]=m.round>.3?(1-m.jaw)*m.round*.8:0;pull[O]=m.round*m.jaw*1.2;pull[A]=Math.max(0,m.jaw-.1)*1.3;pull[AH]=Math.max(0,m.jaw-.55)*1.4;pull[S]=.35}
     let s=.25;for(let i=1;i<9;i++)s+=pull[i];const o=cl(level*9);for(let i=1;i<9;i++)pull[i]*=o/s;pull[0]=Math.max(0,1-pull.reduce((a,b)=>a+b,0))}
+  /* The rule without exceptions: while her voice is sounding, her mouth is open. Only m, b and p may close it, and only
+     for the moment they take. Whatever the letters missed, the sound itself decides the shape. */
+  if(m&&lv>.045){let bite=0;for(const x of marks){const c=(x.at+x.end)/2;if(c>t+.1)break;if(x.k===M&&Math.abs(c-t)<.075)bite=1}
+    const open=1-pull[0],need=bite?0:cl(.5+lv*.8,.5,.8);
+    if(open<need){const add=need-open,w=[[S,.3],[E,m.wide*1.1],[W,m.round*(1-m.jaw)*.8],[O,m.round*m.jaw*1.2],[UH,.45],[A,m.jaw*1.1]],all=w.reduce((a,x)=>a+x[1],0);
+      for(const[k,v]of w)pull[k]+=add*v/all;pull[0]-=add}}
   /* shape: a light finishing filter. picture (teeth, tongue, shine): changes at about half that pace, so it never flickers */
   const a=1-Math.exp(-dt*speed);
   for(let i=0;i<9;i++){mid[i]+=(pull[i]-mid[i])*a;}
